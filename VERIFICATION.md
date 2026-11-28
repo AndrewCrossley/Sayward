@@ -10,7 +10,7 @@
   - the non-default-mic badge;
   - unchanged single/double stop and Forward behaviour when no recorder exists.
 - **Independent review:** four gpt-6.1-sol passes. Every finding (eight in total) was fixed with a regression test: finalize recovery, chooser expiry order, a GTK meter fixture, a stale recovery flag, metering the wrong mic, degraded starts, a lost marker and HiDPI chooser placement.
-- **Native check:** Mint 22.3 Cinnamon X11 VM `lab-mint-worker-06`, 4096 MiB, guest `sudo -n true` verified, 1280×800, PipeWire 1.0.5, virtual microphone with synthetic speech. Scenarios A–L passed on 4d4b187. Reruns of C, D, F and G plus a degraded-start check passed on dae21eb. Evidence and the full report: [evidence/issue-recording/OBSERVATIONS.md](evidence/issue-recording/OBSERVATIONS.md).
+- **Native check:** Mint 22.3 Cinnamon X11 VM `lab-mint-worker-06`, 4096 MiB, guest `sudo -n true` verified, 1280×800, PipeWire 1.0.5, virtual microphone with synthetic speech. Scenarios A–L passed on 4d4b187. Reruns of C, D, F and G plus a degraded-start check passed on dae21eb. The evidence folder (`evidence/` is git-ignored) was lost when its worktree was removed on 2026-11-22; this summary is the surviving record.
   - The chooser took no focus.
   - The frame passed clicks through and appeared in `screen.mkv`.
   - Dictation worked during an issue recording, with both captures receiving speech.

@@ -12,7 +12,7 @@ Done when:
 
 Excluded: other gesture changes, new settings, Windows changes.
 
-Proof: tests/test_issue.py, tests/test_app.py, tests/test_desktop.py; evidence/hold-chooser/.
+Proof: tests/test_issue.py, tests/test_app.py, tests/test_desktop.py; Mint VM observations summarized in VERIFICATION.md (local copy under the main checkout's ignored evidence/hold-chooser/).
 
 ---
 
@@ -30,7 +30,7 @@ Done when:
 
 Excluded: recording screen/input inside Sayward, Windows/Wayland issue recording, automatic `process`, Sayward markers in the bundle, push-to-narrate, a per-window overlay, model changes. No host installed-app or service changes; activation is Andrew's relaunch.
 
-Proof: tests/test_issue.py plus the full suite; Mint VM native observations under evidence/issue-recording/.
+Proof: tests/test_issue.py plus the full suite; Mint VM native observations summarized in VERIFICATION.md (the local evidence folder was lost).
 
 ---
 
