@@ -61,6 +61,10 @@ class Desktop:
                     self.releases[ev.detail] = (at, ev.root_y)
         return pressed
 
+    def sync(self):
+        """Round-trip to the X server so every event it has sent is queued for events()."""
+        self.display.sync()
+
     def released(self, button):
         """(monotonic time, pointer root y) of the last release of a grabbed button, or None."""
         return self.releases.get(button)

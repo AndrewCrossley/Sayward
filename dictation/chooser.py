@@ -75,8 +75,8 @@ def draw(cr, travel=0.0, live=False, level=0.0):
     # Glass body with a faint top light.
     _rounded(cr, x0, y0, w, h, 30)
     body = cairo.LinearGradient(0, y0, 0, y0 + h)
-    body.add_color_stop_rgba(0, *_mix(GLASS, (1, 1, 1), 0.06), 0.96)
-    body.add_color_stop_rgba(1, *GLASS, 0.96)
+    body.add_color_stop_rgba(0, *_mix(GLASS, (1, 1, 1), 0.06), 0.985)
+    body.add_color_stop_rgba(1, *GLASS, 0.985)
     cr.set_source(body)
     cr.fill_preserve()
     cr.set_line_width(1)
@@ -126,16 +126,18 @@ def draw(cr, travel=0.0, live=False, level=0.0):
             (ty1, "Stop issue recording" if live else "Record issue",
              "Finish and save the bundle" if live else "Screen, voice and clicks", RED, travel))
     for cy, title, sub, rgb, weight in rows:
-        strength = 0.34 + 0.66 * (1.0 if (cy == ty1) == issue else weight * 0.4)
+        strength = 0.46 + 0.54 * (1.0 if (cy == ty1) == issue else weight * 0.4)
         title_rgb = _mix(INK, rgb, 0.55) if rgb is RED else INK
         _text(cr, title, lx, cy - 22, 21, Pango.Weight.SEMIBOLD, (*title_rgb, strength))
         _text(cr, sub, lx, cy + 4, 13, Pango.Weight.NORMAL, (*INK, 0.52 * strength))
 
     # One quiet instruction along the bottom edge.
-    hint = ("RELEASE TO STOP RECORDING" if live else "RELEASE TO START RECORDING") if issue \
-        else "SLIDE DOWN TO RECORD AN ISSUE"
-    _text(cr, hint, lx, y0 + h - 30, 10, Pango.Weight.MEDIUM, (*(RED if issue else INK), 0.42 if issue else 0.30),
-          spacing=1.2)
+    if issue:
+        hint = "RELEASE TO STOP RECORDING" if live else "RELEASE TO START RECORDING"
+    else:
+        hint = "SLIDE DOWN TO STOP RECORDING" if live else "SLIDE DOWN TO RECORD AN ISSUE"
+    _text(cr, hint, lx, y0 + h - 31, 11, Pango.Weight.MEDIUM, (*(RED if issue else INK), 0.62 if issue else 0.46),
+          spacing=1.1)
 
 
 def render_png(path, scale=2, **state):

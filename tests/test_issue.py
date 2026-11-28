@@ -418,3 +418,22 @@ def test_a_switch_that_could_not_be_shown_never_selects_issue_recording(app):
     app.pointer[1] += 500
     release(app, 100.5)
     assert app.state == "recording" and ("issue",) not in app.actions and app.chooser is None
+
+
+def test_a_release_during_a_ui_stall_reads_as_a_tap_and_shows_nothing(app):
+    # The release reached the X server while toggle() blocked opening the mic, but the
+    # client has not read it yet; sync() fetches it before the switch would be shown.
+    pending = []
+    app.desktop.sync = lambda: [app.releases.__setitem__(8, r) for r in pending]
+    press(app, 8, 100.0)
+    pending.append((100.2, app.pointer[1] + 200))
+    at(app, 102.5)
+    assert app.state == "recording" and app.chooser is None
+    assert not [a for a in app.actions if a[0] in ("chooser", "issue")]
+
+
+def test_a_release_from_before_the_switch_appeared_is_not_a_choice(app):
+    press(app, 8, 100.0)
+    app.pointer[1] += 300; at(app, 101.5)          # stalled poll: shown only now
+    app.releases[8] = (100.9, app.pointer[1]); at(app, 101.52)
+    assert app.state == "recording" and ("issue",) not in app.actions and app.chooser is None

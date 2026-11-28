@@ -41,6 +41,12 @@ class Session:
     def poll(self):
         if self.closed:
             return False
+        self.drain_events()
+        self.track_chooser()
+        self.advance_delivery()
+        return True
+
+    def drain_events(self):
         # stop() can block briefly. Drain again before delivery so clicks that
         # arrived during that call retain their original intent and timestamps.
         while events := self.desktop.events():
@@ -65,9 +71,6 @@ class Session:
                             self.issue_from_capture()
                         else:
                             self.paste_last()
-        self.track_chooser()
-        self.advance_delivery()
-        return True
 
     def open_chooser(self, pressed_at):
         """Arm the hold chooser; it appears only if Back is still down after HOLD_SECONDS."""
@@ -94,8 +97,9 @@ class Session:
         released = self.desktop.released(self.config.button)
         if released is not None and released[0] >= hold["pressed"]:
             # Release chooses, from where the pointer was at release (not the last poll).
-            # A tap never showed the chooser and simply keeps dictating.
-            chose_issue = hold["shown"] and self.hold_travel(released[1]) >= 1.0
+            # A tap never showed the chooser and simply keeps dictating, and so does a
+            # release that happened before the switch was on screen (a stalled UI thread).
+            chose_issue = hold["shown"] and released[0] >= hold["shown"] and self.hold_travel(released[1]) >= 1.0
             self.close_chooser()
             if chose_issue:
                 self.issue_from_capture()
@@ -105,12 +109,24 @@ class Session:
             return self.close_chooser()
         if held < HOLD_SECONDS:
             return
+        if not hold["shown"]:
+            # Opening the mic can stall this thread past the hold delay. Fetch everything the
+            # X server has queued first, so a release during the stall reads as a tap.
+            sync = getattr(self.desktop, "sync", None)
+            if sync:
+                sync()
+                self.drain_events()
+                if self.chooser is not hold:
+                    return
+                released = self.desktop.released(self.config.button)
+                if self.state != "recording" or (released is not None and released[0] >= hold["pressed"]):
+                    return self.close_chooser()
         try:
             _, y = self.desktop.pointer()
         except Exception:
             return self.close_chooser()
         if not hold["shown"]:
-            hold["shown"] = True
+            hold["shown"] = time.monotonic()
             # The view puts the knob's top stop at the press point and reports the track
             # length in X pixels (shortened near a screen's bottom edge).
             hold["span"] = self.show_chooser(bool(self.issue_live), hold["x"], hold["y"])

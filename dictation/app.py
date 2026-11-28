@@ -270,11 +270,21 @@ class App(Session):
             monitor = display.get_monitor_at_point(gx, gy)
             # X11 events are physical pixels; GTK places windows in logical (scaled) pixels.
             scale = monitor.get_scale_factor() or 1
-            g = monitor.get_geometry()
+            g, work = monitor.get_geometry(), monitor.get_workarea()
             px, py = x / scale, y / scale
+            # The knob follows the pointer 1:1 from the press point. Near a bottom edge the
+            # popup is pushed up and the pointer cannot travel the whole track, so the slide
+            # becomes "to the screen edge" and the knob shows progress along it. With almost
+            # no room (the bottom few pixels) show nothing: holding just dictates.
+            reachable = g.y + g.height - 2 - py
+            if reachable < 12:
+                return None
+            span = min(chooser.TRACK_BOTTOM - chooser.TRACK_TOP, reachable) * scale
             width, height = chooser.WIDTH + 2 * chooser.SHADOW, chooser.HEIGHT + 2 * chooser.SHADOW
-            left = min(max(px - chooser.SHADOW - chooser.KNOB_X, g.x), g.x + g.width - width)
-            top = min(max(py - chooser.SHADOW - chooser.TRACK_TOP, g.y), g.y + g.height - height)
+            # Keep the body inside the work area (off panels); the shadow may overlap them.
+            s = chooser.SHADOW
+            left = min(max(px - s - chooser.KNOB_X, work.x - s), work.x + work.width - width + s)
+            top = min(max(py - s - chooser.TRACK_TOP, work.y - s), work.y + work.height - height + s)
             window = self.overlay(int(left), int(top), width, height)
             visual = window.get_screen().get_rgba_visual()
             if visual and window.get_screen().is_composited():
@@ -282,12 +292,6 @@ class App(Session):
             window.set_app_paintable(True)
         except Exception:
             return None  # No popup support: dictation simply continues.
-        # The knob follows the pointer 1:1 from the press point. Near a bottom edge the popup
-        # is pushed up and the pointer cannot travel the whole track, so the slide becomes
-        # "to the screen edge" and the knob shows progress along it. With almost no room
-        # (pressing on the bottom few pixels) issue selection is disarmed: just dictation.
-        reachable = g.y + g.height - 2 - py
-        span = min(chooser.TRACK_BOTTOM - chooser.TRACK_TOP, reachable) * scale if reachable >= 12 else None
         self.chooser_state = {"live": live, "travel": 0.0}
 
         def paint(_widget, cr):
@@ -295,7 +299,7 @@ class App(Session):
             chooser.draw(cr, travel=self.chooser_state["travel"], live=self.chooser_state["live"], level=level)
             return True
         window.connect("draw", paint)
-        window.set_opacity(0.0)
+        Gtk.Widget.set_opacity(window, 0.0)
         window.show_all()
         self.chooser_window = window
 
@@ -303,7 +307,7 @@ class App(Session):
             if self.chooser_window is not window:
                 return False
             step[0] += 1
-            window.set_opacity(min(1.0, step[0] / 6))
+            Gtk.Widget.set_opacity(window, min(1.0, step[0] / 6))
             return step[0] < 6
         GLib.timeout_add(16, fade)
         return span
