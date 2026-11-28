@@ -75,8 +75,8 @@ def draw(cr, travel=0.0, live=False, level=0.0):
     # Glass body with a faint top light.
     _rounded(cr, x0, y0, w, h, 30)
     body = cairo.LinearGradient(0, y0, 0, y0 + h)
-    body.add_color_stop_rgba(0, *_mix(GLASS, (1, 1, 1), 0.06), 0.985)
-    body.add_color_stop_rgba(1, *GLASS, 0.985)
+    body.add_color_stop_rgba(0, *_mix(GLASS, (1, 1, 1), 0.06), 1.0)
+    body.add_color_stop_rgba(1, *GLASS, 1.0)
     cr.set_source(body)
     cr.fill_preserve()
     cr.set_line_width(1)

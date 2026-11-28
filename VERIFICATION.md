@@ -1,3 +1,29 @@
+# Sayward hold-to-choose switch and named cues — 2026-11-28
+
+**Verdict: PASS** for the Mint X11 scope in GOAL.md. Linux-only behaviour; Windows CI runs the full suite.
+
+- **What changed:**
+  - A tap on Back only dictates.
+  - Holding Back for 0.3 s shows a composited, click-through switch. Its knob starts at the press point and follows the pointer 1:1.
+  - Releasing on the red stop, after the switch has been visible for at least 150 ms, switches the capture to issue recording.
+  - Cues play as PulseAudio client "Sayward". On Andrew's host a muted WirePlumber restore entry for generic `paplay` had silenced them.
+- **Source:** host suite with real punctuation weights and GTK tests: **168 passed, 15 skipped**. Two gpt-6.1-sol reviews found five issues, all fixed with regressions:
+  - choosing from the release position;
+  - 1:1 track geometry;
+  - bottom-edge reachability;
+  - a switch that failed to draw;
+  - clamping against the work area.
+- **Native check:** Mint 22.3 Cinnamon X11 VM `lab-mint-worker-06`, 4096 MiB, guest admin verified, 1280×800, composited.
+  - **First run (411e0ef):** 8 scenarios plus 2 edge cases passed. It found D1 (Medium): opening the mic on the GTK thread stalled 1.3–5 s in the VM, so a release during the stall flashed the switch or chose from it invisibly. D2–D4 were cosmetic: panel overlap, the live hint, and a disarmed switch still showing.
+  - **Delta (f353317):** all 10 checks passed. 9 of 10 short holds showed the switch; the tenth stalled 1.54 s, longer than the hold, and correctly read as a tap. Releases during stalls of 1.8–4.4 s never selected issue recording. 12 long holds always painted, including after stalls. The switch sat above the panel. The live hint was correct. Nothing showed in the bottom 12 px. Tap, double-stop (Enter 1) and the chord were unchanged. The cue stream "Sayward" got its own restore entry, independent of `paplay`.
+  - **Delta evidence:** the 150 ms visibility rule, the 6 px panel gap and full opacity followed the delta. They are covered by unit tests only.
+- **Limits:**
+  - Opening the mic still runs on the GTK thread. When it takes longer than the hold, that hold shows no switch.
+  - The pointer is not under the knob when the switch is pushed up near the bottom edge.
+  - The evidence is local only: the main checkout's ignored `evidence/hold-chooser/`.
+
+---
+
 # Sayward optional issue recording (Linux X11) — 2026-11-22
 
 **Verdict: PASS WITH ISSUES** for the Mint X11 scope in GOAL.md. No Windows release: the feature is absent on Windows, and CI's Windows job runs the full suite.

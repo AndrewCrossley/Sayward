@@ -1,6 +1,6 @@
 # Sayward — hold-to-choose switch and audible cues
 
-Status: active, requested by Andrew 2026-11-28 after using the issue-recording milestone. It refines that milestone's gesture and fixes a cue regression; it does not reopen anything else.
+Status: complete / frozen, 2026-11-28 (requested by Andrew the same day after using the issue-recording milestone). Verdict PASS; see VERIFICATION.md. It refines that milestone's gesture and fixes a cue regression; it does not reopen anything else.
 
 Goal: tapping Back only dictates; holding Back shows a clear, well-designed switch that chooses between dictation and issue recording on release; start/stop cues are audible again.
 

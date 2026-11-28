@@ -281,10 +281,10 @@ class App(Session):
                 return None
             span = min(chooser.TRACK_BOTTOM - chooser.TRACK_TOP, reachable) * scale
             width, height = chooser.WIDTH + 2 * chooser.SHADOW, chooser.HEIGHT + 2 * chooser.SHADOW
-            # Keep the body inside the work area (off panels); the shadow may overlap them.
-            s = chooser.SHADOW
-            left = min(max(px - s - chooser.KNOB_X, work.x - s), work.x + work.width - width + s)
-            top = min(max(py - s - chooser.TRACK_TOP, work.y - s), work.y + work.height - height + s)
+            # Keep the body inside the work area with a small gap; the shadow may overlap panels.
+            s = chooser.SHADOW - 6
+            left = min(max(px - chooser.SHADOW - chooser.KNOB_X, work.x - s), work.x + work.width - width + s)
+            top = min(max(py - chooser.SHADOW - chooser.TRACK_TOP, work.y - s), work.y + work.height - height + s)
             window = self.overlay(int(left), int(top), width, height)
             visual = window.get_screen().get_rgba_visual()
             if visual and window.get_screen().is_composited():

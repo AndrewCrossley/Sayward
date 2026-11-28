@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from dictation.core import Config
 from dictation.issue import IssueRecorder, find_recorder
-from dictation.session import HOLD_LIMIT, HOLD_SECONDS, ISSUE_TRAVEL_PX, Session
+from dictation.session import HOLD_LIMIT, HOLD_SECONDS, ISSUE_TRAVEL_PX, SEEN_SECONDS, Session
 
 FAKE_CLI = r'''#!/usr/bin/env bash
 set -eu
@@ -390,8 +390,9 @@ def test_lost_active_marker_makes_the_next_toggle_stop(app):
 
 def test_release_position_decides_even_between_polls(app):
     press(app, 8, 100.0); at(app, 100.4)
+    at(app, 100.6)
     app.pointer[1] += ISSUE_TRAVEL_PX  # crossed the stop and released before the next poll
-    release(app, 100.41)
+    release(app, 100.61)
     assert app.actions[-2:] == [("cancel",), ("issue",)]
 
 
@@ -408,7 +409,7 @@ def test_view_track_length_sets_the_gesture_distance(app):
     app.show_chooser = lambda live, x, y: (app.actions.append(("chooser", live, x, y)), 30)[1]
     press(app, 8, 100.0); at(app, 100.4)
     app.pointer[1] += 30
-    release(app, 100.5)
+    release(app, 100.6)
     assert app.actions[-1] == ("issue",)
 
 
@@ -437,3 +438,10 @@ def test_a_release_from_before_the_switch_appeared_is_not_a_choice(app):
     app.pointer[1] += 300; at(app, 101.5)          # stalled poll: shown only now
     app.releases[8] = (100.9, app.pointer[1]); at(app, 101.52)
     assert app.state == "recording" and ("issue",) not in app.actions and app.chooser is None
+
+
+def test_a_switch_seen_only_for_an_instant_cannot_switch_modes(app):
+    press(app, 8, 100.0)
+    app.pointer[1] += 300; at(app, 101.5)                        # stall ends mid-slide: shown at the stop
+    release(app, 101.5 + SEEN_SECONDS - 0.05)
+    assert app.state == "recording" and ("issue",) not in app.actions

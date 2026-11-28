@@ -10,6 +10,7 @@ from .punctuation import Punctuator, download_model, insertion_text, validate_wo
 # reports the distance in X pixels; ISSUE_TRAVEL_PX is the full track at 100%) selects
 # issue recording, and releasing Back chooses. A tap just dictates.
 HOLD_SECONDS, ISSUE_TRAVEL_PX, HOLD_LIMIT = 0.3, 108, 20.0
+SEEN_SECONDS = 0.15  # the switch must be on screen this long before a release can switch modes
 
 
 class Session:
@@ -99,7 +100,8 @@ class Session:
             # Release chooses, from where the pointer was at release (not the last poll).
             # A tap never showed the chooser and simply keeps dictating, and so does a
             # release that happened before the switch was on screen (a stalled UI thread).
-            chose_issue = hold["shown"] and released[0] >= hold["shown"] and self.hold_travel(released[1]) >= 1.0
+            chose_issue = (hold["shown"] and released[0] >= hold["shown"] + SEEN_SECONDS
+                           and self.hold_travel(released[1]) >= 1.0)
             self.close_chooser()
             if chose_issue:
                 self.issue_from_capture()
