@@ -282,10 +282,12 @@ class App(Session):
             window.set_app_paintable(True)
         except Exception:
             return None  # No popup support: dictation simply continues.
-        # Knob follows the pointer 1:1; near a bottom edge the pointer cannot travel the
-        # whole track, so the gesture shortens to what is reachable.
+        # The knob follows the pointer 1:1 from the press point. Near a bottom edge the popup
+        # is pushed up and the pointer cannot travel the whole track, so the slide becomes
+        # "to the screen edge" and the knob shows progress along it. With almost no room
+        # (pressing on the bottom few pixels) issue selection is disarmed: just dictation.
         reachable = g.y + g.height - 2 - py
-        span = max(24, min(chooser.TRACK_BOTTOM - chooser.TRACK_TOP, reachable)) * scale
+        span = min(chooser.TRACK_BOTTOM - chooser.TRACK_TOP, reachable) * scale if reachable >= 12 else None
         self.chooser_state = {"live": live, "travel": 0.0}
 
         def paint(_widget, cr):

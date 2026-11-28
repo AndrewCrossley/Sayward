@@ -117,7 +117,7 @@ def app(monkeypatch):
     instance.recorder.stop = lambda: "unused-public-fixture.wav"
     instance.recorder.cancel = lambda: actions.append(("cancel",))
     instance.submit = lambda work, callback, audio=None: None
-    instance.show_chooser = lambda live, x, y: actions.append(("chooser", live, x, y))
+    instance.show_chooser = lambda live, x, y: (actions.append(("chooser", live, x, y)), ISSUE_TRAVEL_PX)[1]
     instance.update_chooser = lambda travel: actions.append(("travel", travel))
     instance.hide_chooser = lambda: actions.append(("hide",))
     instance.issue_toggle = lambda: actions.append(("issue",))
@@ -410,3 +410,11 @@ def test_view_track_length_sets_the_gesture_distance(app):
     app.pointer[1] += 30
     release(app, 100.5)
     assert app.actions[-1] == ("issue",)
+
+
+def test_a_switch_that_could_not_be_shown_never_selects_issue_recording(app):
+    app.show_chooser = lambda live, x, y: None
+    press(app, 8, 100.0); at(app, 100.4)
+    app.pointer[1] += 500
+    release(app, 100.5)
+    assert app.state == "recording" and ("issue",) not in app.actions and app.chooser is None

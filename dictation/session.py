@@ -7,8 +7,8 @@ from .core import Engine, Recorder, TranscriptHistory
 from .punctuation import Punctuator, download_model, insertion_text, validate_words
 
 # Holding Back shows the chooser; sliding the pointer down the switch's track (the view
-# reports its length in X pixels; ISSUE_TRAVEL_PX without a view) selects issue
-# recording, and releasing Back chooses. A tap just dictates.
+# reports the distance in X pixels; ISSUE_TRAVEL_PX is the full track at 100%) selects
+# issue recording, and releasing Back chooses. A tap just dictates.
 HOLD_SECONDS, ISSUE_TRAVEL_PX, HOLD_LIMIT = 0.3, 108, 20.0
 
 
@@ -81,6 +81,8 @@ class Session:
 
     def hold_travel(self, y):
         hold = self.chooser
+        if not hold["span"]:  # no visible switch: issue recording is not selectable
+            return 0.0
         return max(0.0, min(1.0, (y - hold["y"]) / hold["span"]))
 
     def track_chooser(self):
@@ -111,7 +113,7 @@ class Session:
             hold["shown"] = True
             # The view puts the knob's top stop at the press point and reports the track
             # length in X pixels (shortened near a screen's bottom edge).
-            hold["span"] = self.show_chooser(bool(self.issue_live), hold["x"], hold["y"]) or ISSUE_TRAVEL_PX
+            hold["span"] = self.show_chooser(bool(self.issue_live), hold["x"], hold["y"])
         self.update_chooser(self.hold_travel(y))
 
     def close_chooser(self):
@@ -175,8 +177,8 @@ class Session:
             self.issue_changed()
 
     def show_chooser(self, live, x, y):
-        """Views draw the hold chooser at X point (x, y) without taking focus; returns the
-        track length in X pixels, or None."""
+        """Views draw the hold chooser at X point (x, y) without taking focus and return the
+        slide distance in X pixels; None (nothing shown, or no room) disarms issue selection."""
 
     def update_chooser(self, travel):
         """Views move the chooser knob: 0 dictation stop, 1 issue stop."""
