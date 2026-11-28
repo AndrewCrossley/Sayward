@@ -30,16 +30,17 @@ def test_focus_change_during_clipboard_preparation_sends_no_keys(monkeypatch):
 def test_both_thumb_buttons_are_consumed_and_unbound_on_close(monkeypatch):
     monkeypatch.setattr('dictation.desktop.time.monotonic',lambda:12.0)
     desktop = Desktop.__new__(Desktop)
-    desktop.buttons = (8, 9)
+    desktop.buttons, desktop.releases = (8, 9), {}
     desktop.clock_ms,desktop.clock_at=10000,10.0
     events = [types.SimpleNamespace(type=X.ButtonPress, detail=8,time=10100),
-              types.SimpleNamespace(type=X.ButtonRelease, detail=8),
+              types.SimpleNamespace(type=X.ButtonRelease, detail=8,time=10450,root_y=321),
               types.SimpleNamespace(type=X.ButtonPress, detail=9,time=11200),
               types.SimpleNamespace(type=X.ButtonPress, detail=1)]
     removed = []
     desktop.display = types.SimpleNamespace(pending_events=lambda: len(events), next_event=lambda: events.pop(0), sync=lambda: None, close=lambda: None)
     desktop.root = types.SimpleNamespace(ungrab_button=lambda button, _: removed.append(button))
     assert desktop.events() == [(8,10.1),(9,11.2)]
+    assert desktop.released(8) == (pytest.approx(10.45), 321) and desktop.released(9) is None
     desktop.close()
     assert removed == [8, 9]
 

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from dictation.core import Config
 from dictation.issue import IssueRecorder, find_recorder
-from dictation.session import CHOOSER_DOWN_PX, CHOOSER_SECONDS, CHOOSER_UP_PX, Session
+from dictation.session import HOLD_LIMIT, HOLD_SECONDS, ISSUE_TRAVEL_PX, SEEN_SECONDS, Session
 
 FAKE_CLI = r'''#!/usr/bin/env bash
 set -eu
@@ -100,22 +100,25 @@ class FakeIssue:
 
 @pytest.fixture
 def app(monkeypatch):
-    clock = [100.0]; events = []; actions = []; pointer = [500, 400]
+    clock = [100.0]; events = []; actions = []; pointer = [500, 400]; releases = {}
     monkeypatch.setattr("dictation.session.time.monotonic", lambda: clock[0])
     def consume():
         batch = events[:]; events.clear(); return batch
     desktop = SimpleNamespace(events=consume, focus=lambda: 42, pointer=lambda: tuple(pointer),
+                              released=releases.get,
                               paste=lambda text, target: actions.append(("paste", text, target)),
                               enter=lambda target: actions.append(("enter", target)), close=lambda: None)
     instance = Session(Config(), desktop, lambda callback, *args: callback(*args))
     instance.clock, instance.events, instance.actions, instance.pointer = clock, events, actions, pointer
+    instance.releases = releases
     instance.cue = lambda _: None; instance.refresh_history = lambda: None
     instance.set_state = lambda value, message: (setattr(instance, "state", value), setattr(instance, "message", message))
     instance.recorder.start = lambda: actions.append(("record",))
     instance.recorder.stop = lambda: "unused-public-fixture.wav"
     instance.recorder.cancel = lambda: actions.append(("cancel",))
     instance.submit = lambda work, callback, audio=None: None
-    instance.show_chooser = lambda x, y, live: actions.append(("chooser", x, y, live))
+    instance.show_chooser = lambda live, x, y: (actions.append(("chooser", live, x, y)), ISSUE_TRAVEL_PX)[1]
+    instance.update_chooser = lambda travel: actions.append(("travel", travel))
     instance.hide_chooser = lambda: actions.append(("hide",))
     instance.issue_toggle = lambda: actions.append(("issue",))
     instance.issue = FakeIssue()
@@ -127,32 +130,86 @@ def press(app, button, at):
     app.clock[0] = at; app.events[:] = [(button, at)]; app.poll(); app.events.clear()
 
 
-def test_back_starts_dictation_at_once_and_opens_chooser_at_pointer(app):
-    press(app, 8, 100.0)
-    assert app.state == "recording" and app.actions == [("record",), ("chooser", 500, 400, False)]
+def at(app, t):
+    app.clock[0] = t; app.poll()
 
 
-def test_moving_down_switches_the_capture_to_issue_recording(app):
+def release(app, t, button=8):
+    app.releases[button] = (t, app.pointer[1]); at(app, t)
+
+
+def test_a_tap_just_dictates_and_never_shows_the_chooser(app):
     press(app, 8, 100.0)
-    app.pointer[1] += CHOOSER_DOWN_PX - 1; app.clock[0] = 100.5; app.poll()
+    release(app, 100.12)
+    at(app, 100.0 + HOLD_SECONDS + 0.5)
+    assert app.state == "recording" and app.actions == [("record",)] and app.chooser is None
+
+
+def test_holding_shows_the_chooser_after_the_hold_delay(app):
+    press(app, 8, 100.0)
+    at(app, 100.0 + HOLD_SECONDS - 0.01)
+    assert app.actions == [("record",)]
+    at(app, 100.0 + HOLD_SECONDS + 0.001)
+    assert app.actions == [("record",), ("chooser", False, 500, 400), ("travel", 0.0)]
+
+
+def test_slide_down_and_release_switches_to_issue_recording(app):
+    press(app, 8, 100.0); at(app, 100.4)
+    app.pointer[1] += ISSUE_TRAVEL_PX // 2; at(app, 100.5)
+    assert app.actions[-1] == ("travel", pytest.approx(0.5, abs=0.02))
+    app.pointer[1] += ISSUE_TRAVEL_PX; at(app, 100.6)
+    assert app.actions[-1] == ("travel", 1.0) and app.state == "recording"  # nothing happens until release
+    release(app, 100.7)
+    assert app.actions[-3:] == [("hide",), ("cancel",), ("issue",)] and app.state == "idle"
+
+
+def test_pointer_movement_during_the_hold_delay_still_counts(app):
+    press(app, 8, 100.0)
+    app.pointer[1] += ISSUE_TRAVEL_PX + 5; at(app, 100.1)
+    at(app, 100.0 + HOLD_SECONDS + 0.001)
+    assert app.actions[-2:] == [("chooser", False, 500, 400), ("travel", 1.0)]
+
+
+@pytest.mark.parametrize("move", [0, -200, ISSUE_TRAVEL_PX - 2])
+def test_releasing_short_of_the_issue_stop_keeps_dictating(app, move):
+    press(app, 8, 100.0); at(app, 100.4)
+    app.pointer[1] += move; at(app, 100.5)
+    release(app, 100.6)
+    assert app.state == "recording" and app.actions[-1] == ("hide",)
+    assert ("issue",) not in app.actions and ("cancel",) not in app.actions
+
+
+def test_sliding_back_up_before_release_keeps_dictating(app):
+    press(app, 8, 100.0); at(app, 100.4)
+    app.pointer[1] += 200; at(app, 100.5)
+    app.pointer[1] -= 200; at(app, 100.6)
+    release(app, 100.7)
     assert app.state == "recording" and ("issue",) not in app.actions
-    app.pointer[1] += 1; app.poll()
-    assert app.actions[-3:] == [("hide",), ("cancel",), ("issue",)]
-    assert app.state == "idle" and app.chooser is None
 
 
-@pytest.mark.parametrize("move,wait", [(-CHOOSER_UP_PX, 0.1), (0, CHOOSER_SECONDS)])
-def test_moving_up_or_waiting_keeps_plain_dictation(app, move, wait):
-    press(app, 8, 100.0)
-    app.pointer[1] += move; app.clock[0] = 100 + wait; app.poll()
-    app.pointer[1] += 500; app.poll()
-    assert app.state == "recording" and app.chooser is None
-    assert ("issue",) not in app.actions and ("cancel",) not in app.actions and app.actions[-1] == ("hide",)
+def test_an_earlier_release_does_not_end_a_new_hold(app):
+    app.releases[8] = (99.0, 400)
+    press(app, 8, 100.0); at(app, 100.4)
+    assert app.actions[-2] == ("chooser", False, 500, 400) and app.chooser
+
+
+def test_a_lost_release_cannot_leave_the_chooser_up(app):
+    press(app, 8, 100.0); at(app, 100.4)
+    app.pointer[1] += 500; at(app, 100.0 + HOLD_LIMIT)
+    assert app.chooser is None and app.actions[-1] == ("hide",) and ("issue",) not in app.actions
 
 
 def test_stopping_dictation_closes_the_chooser(app):
-    press(app, 8, 100.0); press(app, 8, 100.4)
-    assert app.state == "working" and app.chooser is None and ("hide",) in app.actions
+    press(app, 8, 100.0); at(app, 100.4)
+    app.cancel()
+    at(app, 100.5)
+    assert app.chooser is None and app.actions[-1] == ("hide",)
+
+
+def test_live_recording_offers_stop(app):
+    app.issue.live_value = app.issue_live = ("bundle", 1.0, 1800, "default")
+    press(app, 8, 100.0); at(app, 100.4)
+    assert app.actions[-2] == ("chooser", True, 500, 400)
 
 
 def test_back_then_forward_during_capture_toggles_issue_recording(app):
@@ -162,7 +219,7 @@ def test_back_then_forward_during_capture_toggles_issue_recording(app):
 
 def test_chooser_can_be_switched_off_but_the_chord_remains(app):
     app.config.back_chooser = False
-    press(app, 8, 100.0)
+    press(app, 8, 100.0); at(app, 101.0)
     assert app.actions == [("record",)]
     press(app, 9, 100.3)
     assert app.actions[-1] == ("issue",)
@@ -217,12 +274,6 @@ def test_tick_follows_recordings_started_elsewhere(app):
     app.tick()
     app.issue.live_value = None; app.tick()
     assert changed == [True, False]
-
-
-def test_late_poll_after_expiry_never_switches_to_issue_recording(app):
-    press(app, 8, 100.0)
-    app.pointer[1] += 500; app.clock[0] = 100 + CHOOSER_SECONDS + 0.1; app.poll()
-    assert app.state == "recording" and ("issue",) not in app.actions and app.chooser is None
 
 
 def test_failed_finalize_is_retried_by_the_next_toggle(app, cli):
@@ -335,3 +386,62 @@ def test_lost_active_marker_makes_the_next_toggle_stop(app):
     app.issue_toggle(); assert done.wait(10)
     done.clear(); app.issue_toggle(); assert done.wait(10)
     assert calls == ["start", "stop"] and not app.issue_unfinished
+
+
+def test_release_position_decides_even_between_polls(app):
+    press(app, 8, 100.0); at(app, 100.4)
+    at(app, 100.6)
+    app.pointer[1] += ISSUE_TRAVEL_PX  # crossed the stop and released before the next poll
+    release(app, 100.61)
+    assert app.actions[-2:] == [("cancel",), ("issue",)]
+
+
+def test_sliding_back_up_between_polls_keeps_dictating(app):
+    press(app, 8, 100.0); at(app, 100.4)
+    app.pointer[1] += 300; at(app, 100.45)
+    assert app.actions[-1] == ("travel", 1.0)
+    app.pointer[1] -= 300
+    release(app, 100.46)
+    assert app.state == "recording" and ("issue",) not in app.actions
+
+
+def test_view_track_length_sets_the_gesture_distance(app):
+    app.show_chooser = lambda live, x, y: (app.actions.append(("chooser", live, x, y)), 30)[1]
+    press(app, 8, 100.0); at(app, 100.4)
+    app.pointer[1] += 30
+    release(app, 100.6)
+    assert app.actions[-1] == ("issue",)
+
+
+def test_a_switch_that_could_not_be_shown_never_selects_issue_recording(app):
+    app.show_chooser = lambda live, x, y: None
+    press(app, 8, 100.0); at(app, 100.4)
+    app.pointer[1] += 500
+    release(app, 100.5)
+    assert app.state == "recording" and ("issue",) not in app.actions and app.chooser is None
+
+
+def test_a_release_during_a_ui_stall_reads_as_a_tap_and_shows_nothing(app):
+    # The release reached the X server while toggle() blocked opening the mic, but the
+    # client has not read it yet; sync() fetches it before the switch would be shown.
+    pending = []
+    app.desktop.sync = lambda: [app.releases.__setitem__(8, r) for r in pending]
+    press(app, 8, 100.0)
+    pending.append((100.2, app.pointer[1] + 200))
+    at(app, 102.5)
+    assert app.state == "recording" and app.chooser is None
+    assert not [a for a in app.actions if a[0] in ("chooser", "issue")]
+
+
+def test_a_release_from_before_the_switch_appeared_is_not_a_choice(app):
+    press(app, 8, 100.0)
+    app.pointer[1] += 300; at(app, 101.5)          # stalled poll: shown only now
+    app.releases[8] = (100.9, app.pointer[1]); at(app, 101.52)
+    assert app.state == "recording" and ("issue",) not in app.actions and app.chooser is None
+
+
+def test_a_switch_seen_only_for_an_instant_cannot_switch_modes(app):
+    press(app, 8, 100.0)
+    app.pointer[1] += 300; at(app, 101.5)                        # stall ends mid-slide: shown at the stop
+    release(app, 101.5 + SEEN_SECONDS - 0.05)
+    assert app.state == "recording" and ("issue",) not in app.actions

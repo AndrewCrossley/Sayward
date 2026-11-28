@@ -6,8 +6,11 @@ import threading
 from .core import Engine, Recorder, TranscriptHistory
 from .punctuation import Punctuator, download_model, insertion_text, validate_words
 
-# Back-press chooser: pointer travel (X pixels) and time window that decide it.
-CHOOSER_DOWN_PX, CHOOSER_UP_PX, CHOOSER_SECONDS = 90, 40, 1.2
+# Holding Back shows the chooser; sliding the pointer down the switch's track (the view
+# reports the distance in X pixels; ISSUE_TRAVEL_PX is the full track at 100%) selects
+# issue recording, and releasing Back chooses. A tap just dictates.
+HOLD_SECONDS, ISSUE_TRAVEL_PX, HOLD_LIMIT = 0.3, 108, 20.0
+SEEN_SECONDS = 0.15  # the switch must be on screen this long before a release can switch modes
 
 
 class Session:
@@ -39,6 +42,12 @@ class Session:
     def poll(self):
         if self.closed:
             return False
+        self.drain_events()
+        self.track_chooser()
+        self.advance_delivery()
+        return True
+
+    def drain_events(self):
         # stop() can block briefly. Drain again before delivery so clicks that
         # arrived during that call retain their original intent and timestamps.
         while events := self.desktop.events():
@@ -55,7 +64,7 @@ class Session:
                         starting = self.state not in ("recording", "working")
                         self.toggle(allow_submit=True, pressed_at=pressed_at)
                         if starting and self.state == "recording":
-                            self.open_chooser()
+                            self.open_chooser(pressed_at)
                     elif button == self.config.paste_button:
                         # Forward does nothing during a capture, so Back then Forward
                         # is free to mean "switch this capture to issue recording".
@@ -63,39 +72,71 @@ class Session:
                             self.issue_from_capture()
                         else:
                             self.paste_last()
-        self.track_chooser()
-        self.advance_delivery()
-        return True
 
-    def open_chooser(self):
+    def open_chooser(self, pressed_at):
+        """Arm the hold chooser; it appears only if Back is still down after HOLD_SECONDS."""
         if not self.issue or self.issue_busy or not self.config.back_chooser:
             return
         try:
             x, y = self.desktop.pointer()
         except Exception:
             return
-        self.chooser = (x, y, time.monotonic())
-        self.show_chooser(x, y, bool(self.issue_live))
+        self.chooser = {"pressed": pressed_at, "x": x, "y": y, "shown": False, "span": ISSUE_TRAVEL_PX}
+
+    def hold_travel(self, y):
+        hold = self.chooser
+        if not hold["span"]:  # no visible switch: issue recording is not selectable
+            return 0.0
+        return max(0.0, min(1.0, (y - hold["y"]) / hold["span"]))
 
     def track_chooser(self):
-        if not self.chooser:
+        hold = self.chooser
+        if not hold:
             return
-        _, y0, opened = self.chooser
         if self.state != "recording":
             return self.close_chooser()
+        released = self.desktop.released(self.config.button)
+        if released is not None and released[0] >= hold["pressed"]:
+            # Release chooses, from where the pointer was at release (not the last poll).
+            # A tap never showed the chooser and simply keeps dictating, and so does a
+            # release that happened before the switch was on screen (a stalled UI thread).
+            chose_issue = (hold["shown"] and released[0] >= hold["shown"] + SEEN_SECONDS
+                           and self.hold_travel(released[1]) >= 1.0)
+            self.close_chooser()
+            if chose_issue:
+                self.issue_from_capture()
+            return
+        held = time.monotonic() - hold["pressed"]
+        if held >= HOLD_LIMIT:  # a lost release event must not leave the chooser up
+            return self.close_chooser()
+        if held < HOLD_SECONDS:
+            return
+        if not hold["shown"]:
+            # Opening the mic can stall this thread past the hold delay. Fetch everything the
+            # X server has queued first, so a release during the stall reads as a tap.
+            sync = getattr(self.desktop, "sync", None)
+            if sync:
+                sync()
+                self.drain_events()
+                if self.chooser is not hold:
+                    return
+                released = self.desktop.released(self.config.button)
+                if self.state != "recording" or (released is not None and released[0] >= hold["pressed"]):
+                    return self.close_chooser()
         try:
             _, y = self.desktop.pointer()
         except Exception:
             return self.close_chooser()
-        # Expiry first: a late poll must not turn movement after the window into a switch.
-        if time.monotonic() - opened >= CHOOSER_SECONDS or y0 - y >= CHOOSER_UP_PX:
-            self.close_chooser()
-        elif y - y0 >= CHOOSER_DOWN_PX:
-            self.issue_from_capture()
+        if not hold["shown"]:
+            hold["shown"] = time.monotonic()
+            # The view puts the knob's top stop at the press point and reports the track
+            # length in X pixels (shortened near a screen's bottom edge).
+            hold["span"] = self.show_chooser(bool(self.issue_live), hold["x"], hold["y"])
+        self.update_chooser(self.hold_travel(y))
 
     def close_chooser(self):
-        if self.chooser:
-            self.chooser = None
+        hold, self.chooser = self.chooser, None
+        if hold and hold["shown"]:
             self.hide_chooser()
 
     def issue_from_capture(self):
@@ -153,8 +194,12 @@ class Session:
         if changed or force:
             self.issue_changed()
 
-    def show_chooser(self, x, y, live):
-        """Views draw the Back chooser near the pointer without taking focus."""
+    def show_chooser(self, live, x, y):
+        """Views draw the hold chooser at X point (x, y) without taking focus and return the
+        slide distance in X pixels; None (nothing shown, or no room) disarms issue selection."""
+
+    def update_chooser(self, travel):
+        """Views move the chooser knob: 0 dictation stop, 1 issue stop."""
 
     def hide_chooser(self):
         """Views remove the Back chooser."""

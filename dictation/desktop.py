@@ -13,6 +13,7 @@ class Desktop:
         self.root = self.display.screen().root
         self.button = button
         self.buttons = (button, paste_button)
+        self.releases = {}
         # X timestamps have their own 32-bit millisecond epoch. Anchor it once
         # using an unmapped property-event window, before grabbing any buttons.
         clock = self.root.create_window(0, 0, 1, 1, 0, X.CopyFromParent,
@@ -50,12 +51,23 @@ class Desktop:
         pressed = []
         while self.display.pending_events():
             ev = self.display.next_event()
-            if ev.type == X.ButtonPress and ev.detail in self.buttons:
+            if ev.type in (X.ButtonPress, X.ButtonRelease) and ev.detail in self.buttons:
                 wrap = (2**32) / 1000
                 at = self.clock_at + ((ev.time - self.clock_ms) & 0xffffffff) / 1000
                 at += round((time.monotonic() - at) / wrap) * wrap
-                pressed.append((ev.detail, at))
+                if ev.type == X.ButtonPress:
+                    pressed.append((ev.detail, at))
+                else:
+                    self.releases[ev.detail] = (at, ev.root_y)
         return pressed
+
+    def sync(self):
+        """Round-trip to the X server so every event it has sent is queued for events()."""
+        self.display.sync()
+
+    def released(self, button):
+        """(monotonic time, pointer root y) of the last release of a grabbed button, or None."""
+        return self.releases.get(button)
 
     def paste(self, text, target):
         from gi.repository import Gtk, Gdk

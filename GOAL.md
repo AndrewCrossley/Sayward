@@ -1,4 +1,22 @@
-# Sayward — optional issue recording (Linux X11)
+# Sayward — hold-to-choose switch and audible cues
+
+Status: complete / frozen, 2026-11-28 (requested by Andrew the same day after using the issue-recording milestone). Verdict PASS; see VERIFICATION.md. It refines that milestone's gesture and fixes a cue regression; it does not reopen anything else.
+
+Goal: tapping Back only dictates; holding Back shows a clear, well-designed switch that chooses between dictation and issue recording on release; start/stop cues are audible again.
+
+Done when:
+1. A tap (released before 0.3 s) starts dictation with no popup. Holding shows the switch; its knob starts under the pointer and follows it down; releasing at the bottom stop discards the capture and toggles issue recording, releasing anywhere else keeps dictating. The switch never outlives the press (release, stop, cancel or a 20 s safety limit).
+2. The switch is a larger, composited, click-through popup that takes no focus, shows live mic level, and says what release will do.
+3. Cues play under their own mixer name ("Sayward"), so a muted stream-restore entry for generic `paplay` cannot silence them.
+4. Regressions cover tap vs hold, release choice, travel, stale/lost releases and the cue command; a Mint VM check covers the real popup, hold/tap with real button events and the named cue stream.
+
+Excluded: other gesture changes, new settings, Windows changes.
+
+Proof: tests/test_issue.py, tests/test_app.py, tests/test_desktop.py; Mint VM observations summarized in VERIFICATION.md (local copy under the main checkout's ignored evidence/hold-chooser/).
+
+---
+
+# Completed milestone — optional issue recording (Linux X11)
 
 Status: complete / frozen, 2026-11-22 (approved by Andrew the same day, relayed by the record-issue-session hypervisor). Verdict PASS WITH ISSUES; see VERIFICATION.md. Activation: relaunch Sayward after `record-issue` is on PATH. Sayward remains Whisper-based; any Parakeet evaluation is a later, separate measurement-only branch.
 
@@ -12,7 +30,7 @@ Done when:
 
 Excluded: recording screen/input inside Sayward, Windows/Wayland issue recording, automatic `process`, Sayward markers in the bundle, push-to-narrate, a per-window overlay, model changes. No host installed-app or service changes; activation is Andrew's relaunch.
 
-Proof: tests/test_issue.py plus the full suite; Mint VM native observations under evidence/issue-recording/.
+Proof: tests/test_issue.py plus the full suite; Mint VM native observations summarized in VERIFICATION.md (the local evidence folder was lost).
 
 ---
 
