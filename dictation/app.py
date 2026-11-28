@@ -52,7 +52,7 @@ class App(Session):
         if self.issue:
             self.issue_item = self.item("Record issue (screen + voice)", lambda _: self.issue_toggle())
             self.bundle_item = self.item("Copy issue bundle path", lambda _: self.copy_bundle(), sensitive=False)
-            chooser = Gtk.CheckMenuItem(label="Back button shows dictate / record-issue chooser")
+            chooser = Gtk.CheckMenuItem(label="Hold Back for the dictate / record-issue switch")
             chooser.set_active(config.back_chooser)
             chooser.connect("toggled", lambda item: self.set_back_chooser(item.get_active()))
             self.menu.append(chooser)
@@ -124,7 +124,10 @@ class App(Session):
             return
         sound = Path(__file__).parent.parent / "sounds" / f"{event}.wav"
         try:
-            subprocess.Popen(["paplay", str(sound)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # A named client gets its own volume memory in the mixer: plain "paplay" shares one
+            # restore entry with every other paplay user, and a muted entry silenced the cues.
+            subprocess.Popen(["paplay", "--client-name=Sayward", "--stream-name=Sayward cue", str(sound)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
 
@@ -256,32 +259,51 @@ class App(Session):
         provider.load_from_data(css.encode())
         widget.get_style_context().add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-    def show_chooser(self, x, y, live):
-        self.hide_chooser()
+    def show_chooser(self, live, travel):
+        """The hold chooser: a switch whose knob starts under the pointer (see chooser.py)."""
         from gi.repository import Gdk
+        from . import chooser
+        self.hide_chooser()
         try:
-            # x, y are X11 pixels (gesture tracking); GTK places windows in logical
-            # (scaled) coordinates, so draw from GDK's own pointer position.
             display = Gdk.Display.get_default()
-            _, x, y = display.get_default_seat().get_pointer().get_position()
-            g = display.get_monitor_at_point(x, y).get_geometry()
-            # Beside the pointer, flipped left near the right edge, kept on its monitor.
-            left = x + 22 if x + 22 + 260 <= g.x + g.width else x - 22 - 260
-            top = min(max(y - 34, g.y), g.y + g.height - 80)
-            window = self.overlay(left, top, 1, 1)
+            # GTK places windows in logical (scaled) pixels, so use GDK's own pointer.
+            _, px, py = display.get_default_seat().get_pointer().get_position()
+            g = display.get_monitor_at_point(px, py).get_geometry()
+            width, height = chooser.WIDTH + 2 * chooser.SHADOW, chooser.HEIGHT + 2 * chooser.SHADOW
+            left = px - chooser.SHADOW - chooser.KNOB_X
+            top = py - chooser.SHADOW - chooser.TRACK_TOP
+            left = min(max(left, g.x), g.x + g.width - width)
+            top = min(max(top, g.y), g.y + g.height - height)
+            window = self.overlay(left, top, width, height)
+            visual = window.get_screen().get_rgba_visual()
+            if visual and window.get_screen().is_composited():
+                window.set_visual(visual)
+            window.set_app_paintable(True)
         except Exception:
-            return  # No click-through support: dictation simply continues.
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.paint(window, "window { background: #1d2125; border: 1px solid #3a4148; }")
-        for text, css in (("↑  Dictate", "label { color: #f2f2f2; font-weight: bold; padding: 6px 12px; background: #2c333a; }"),
-                          ("↓  " + ("Stop issue recording" if live else "Record issue — screen + voice"),
-                           "label { color: #ff8a80; padding: 6px 12px; }")):
-            label = Gtk.Label(label=text, xalign=0)
-            self.paint(label, css)
-            box.pack_start(label, False, False, 0)
-        window.add(box)
+            return  # No popup support: dictation simply continues.
+        self.chooser_state = {"live": live, "travel": travel}
+
+        def paint(_widget, cr):
+            level = self.recorder.level if time.monotonic() - self.recorder.level_updated_at < 0.4 else 0.0
+            chooser.draw(cr, travel=self.chooser_state["travel"], live=self.chooser_state["live"], level=level)
+            return True
+        window.connect("draw", paint)
+        window.set_opacity(0.0)
         window.show_all()
         self.chooser_window = window
+
+        def fade(step=[0]):
+            if self.chooser_window is not window:
+                return False
+            step[0] += 1
+            window.set_opacity(min(1.0, step[0] / 6))
+            return step[0] < 6
+        GLib.timeout_add(16, fade)
+
+    def update_chooser(self, travel):
+        if self.chooser_window:
+            self.chooser_state["travel"] = travel
+            self.chooser_window.queue_draw()
 
     def hide_chooser(self):
         if self.chooser_window:
@@ -454,9 +476,9 @@ class App(Session):
             "On failure, Retry punctuation (Back) recovers saved words; Forward pastes completed history.\n"
             "Discard saved unprocessed dictation clears a failed attempt. Quit clears all history.\n"
             "Dictation replaces the clipboard. Audio is temporary and speech stays local."
-        ) + ("\n\nIssue recording: after pressing Back, move the pointer down to record the screen,\n"
-             "voice and input instead (or press Forward while the mic is live). Do the same, or use\n"
-             "the tray, to stop. A red frame shows while the screen is recorded." if self.issue else ""))
+        ) + ("\n\nIssue recording: hold Back, slide the pointer down to Record issue and release\n"
+             "to record the screen, voice and input instead (or press Forward while the mic is live).\n"
+             "Do the same, or use the tray, to stop. A red frame shows while the screen is recorded." if self.issue else ""))
         label.set_line_wrap(True)
         label.set_xalign(0)
         box.pack_start(label, False, False, 0)

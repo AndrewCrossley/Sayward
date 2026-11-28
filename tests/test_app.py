@@ -99,3 +99,17 @@ def test_silent_meter_warns_and_live_input_restores_recording_status(monkeypatch
     count = len(icons)
     app.meter()
     assert app.meter_level == 0 and len(icons) == count
+
+
+def test_cues_play_as_a_named_client_so_a_muted_paplay_entry_cannot_silence_them(monkeypatch):
+    pytest.importorskip('gi')
+    pytest.importorskip('Xlib')
+    from dictation.app import App
+    from dictation import app as app_module
+    calls = []
+    monkeypatch.setattr(app_module.subprocess, 'Popen', lambda args, **_: calls.append(args))
+    app = App.__new__(App)
+    app.config = Config(sound=True)
+    app.cue('start')
+    assert calls and calls[0][:3] == ['paplay', '--client-name=Sayward', '--stream-name=Sayward cue']
+    assert calls[0][3].endswith('sounds/start.wav')
