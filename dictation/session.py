@@ -6,9 +6,10 @@ import threading
 from .core import Engine, Recorder, TranscriptHistory
 from .punctuation import Punctuator, download_model, insertion_text, validate_words
 
-# Holding Back shows the chooser; sliding the pointer ISSUE_TRAVEL_PX (X pixels) down
-# selects issue recording, and releasing Back chooses. A tap just dictates.
-HOLD_SECONDS, ISSUE_TRAVEL_PX, HOLD_LIMIT = 0.3, 70, 20.0
+# Holding Back shows the chooser; sliding the pointer down the switch's track (the view
+# reports its length in X pixels; ISSUE_TRAVEL_PX without a view) selects issue
+# recording, and releasing Back chooses. A tap just dictates.
+HOLD_SECONDS, ISSUE_TRAVEL_PX, HOLD_LIMIT = 0.3, 108, 20.0
 
 
 class Session:
@@ -73,10 +74,14 @@ class Session:
         if not self.issue or self.issue_busy or not self.config.back_chooser:
             return
         try:
-            _, y = self.desktop.pointer()
+            x, y = self.desktop.pointer()
         except Exception:
             return
-        self.chooser = {"pressed": pressed_at, "y": y, "shown": False, "travel": 0.0}
+        self.chooser = {"pressed": pressed_at, "x": x, "y": y, "shown": False, "span": ISSUE_TRAVEL_PX}
+
+    def hold_travel(self, y):
+        hold = self.chooser
+        return max(0.0, min(1.0, (y - hold["y"]) / hold["span"]))
 
     def track_chooser(self):
         hold = self.chooser
@@ -85,9 +90,10 @@ class Session:
         if self.state != "recording":
             return self.close_chooser()
         released = self.desktop.released(self.config.button)
-        if released is not None and released >= hold["pressed"]:
-            # Release chooses. A tap never showed the chooser and simply keeps dictating.
-            chose_issue = hold["shown"] and hold["travel"] >= 1.0
+        if released is not None and released[0] >= hold["pressed"]:
+            # Release chooses, from where the pointer was at release (not the last poll).
+            # A tap never showed the chooser and simply keeps dictating.
+            chose_issue = hold["shown"] and self.hold_travel(released[1]) >= 1.0
             self.close_chooser()
             if chose_issue:
                 self.issue_from_capture()
@@ -101,12 +107,12 @@ class Session:
             _, y = self.desktop.pointer()
         except Exception:
             return self.close_chooser()
-        hold["travel"] = max(0.0, min(1.0, (y - hold["y"]) / ISSUE_TRAVEL_PX))
         if not hold["shown"]:
             hold["shown"] = True
-            self.show_chooser(bool(self.issue_live), hold["travel"])
-        else:
-            self.update_chooser(hold["travel"])
+            # The view puts the knob's top stop at the press point and reports the track
+            # length in X pixels (shortened near a screen's bottom edge).
+            hold["span"] = self.show_chooser(bool(self.issue_live), hold["x"], hold["y"]) or ISSUE_TRAVEL_PX
+        self.update_chooser(self.hold_travel(y))
 
     def close_chooser(self):
         hold, self.chooser = self.chooser, None
@@ -168,8 +174,9 @@ class Session:
         if changed or force:
             self.issue_changed()
 
-    def show_chooser(self, live, travel):
-        """Views draw the hold chooser at the pointer without taking focus."""
+    def show_chooser(self, live, x, y):
+        """Views draw the hold chooser at X point (x, y) without taking focus; returns the
+        track length in X pixels, or None."""
 
     def update_chooser(self, travel):
         """Views move the chooser knob: 0 dictation stop, 1 issue stop."""

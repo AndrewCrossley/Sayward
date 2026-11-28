@@ -58,11 +58,11 @@ class Desktop:
                 if ev.type == X.ButtonPress:
                     pressed.append((ev.detail, at))
                 else:
-                    self.releases[ev.detail] = at
+                    self.releases[ev.detail] = (at, ev.root_y)
         return pressed
 
     def released(self, button):
-        """Time (monotonic) of the last release of a grabbed button, or None."""
+        """(monotonic time, pointer root y) of the last release of a grabbed button, or None."""
         return self.releases.get(button)
 
     def paste(self, text, target):

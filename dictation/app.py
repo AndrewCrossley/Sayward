@@ -259,29 +259,34 @@ class App(Session):
         provider.load_from_data(css.encode())
         widget.get_style_context().add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-    def show_chooser(self, live, travel):
-        """The hold chooser: a switch whose knob starts under the pointer (see chooser.py)."""
+    def show_chooser(self, live, x, y):
+        """The hold chooser: a switch whose knob starts at the press point (see chooser.py)."""
         from gi.repository import Gdk
         from . import chooser
         self.hide_chooser()
         try:
             display = Gdk.Display.get_default()
-            # GTK places windows in logical (scaled) pixels, so use GDK's own pointer.
-            _, px, py = display.get_default_seat().get_pointer().get_position()
-            g = display.get_monitor_at_point(px, py).get_geometry()
+            _, gx, gy = display.get_default_seat().get_pointer().get_position()
+            monitor = display.get_monitor_at_point(gx, gy)
+            # X11 events are physical pixels; GTK places windows in logical (scaled) pixels.
+            scale = monitor.get_scale_factor() or 1
+            g = monitor.get_geometry()
+            px, py = x / scale, y / scale
             width, height = chooser.WIDTH + 2 * chooser.SHADOW, chooser.HEIGHT + 2 * chooser.SHADOW
-            left = px - chooser.SHADOW - chooser.KNOB_X
-            top = py - chooser.SHADOW - chooser.TRACK_TOP
-            left = min(max(left, g.x), g.x + g.width - width)
-            top = min(max(top, g.y), g.y + g.height - height)
-            window = self.overlay(left, top, width, height)
+            left = min(max(px - chooser.SHADOW - chooser.KNOB_X, g.x), g.x + g.width - width)
+            top = min(max(py - chooser.SHADOW - chooser.TRACK_TOP, g.y), g.y + g.height - height)
+            window = self.overlay(int(left), int(top), width, height)
             visual = window.get_screen().get_rgba_visual()
             if visual and window.get_screen().is_composited():
                 window.set_visual(visual)
             window.set_app_paintable(True)
         except Exception:
-            return  # No popup support: dictation simply continues.
-        self.chooser_state = {"live": live, "travel": travel}
+            return None  # No popup support: dictation simply continues.
+        # Knob follows the pointer 1:1; near a bottom edge the pointer cannot travel the
+        # whole track, so the gesture shortens to what is reachable.
+        reachable = g.y + g.height - 2 - py
+        span = max(24, min(chooser.TRACK_BOTTOM - chooser.TRACK_TOP, reachable)) * scale
+        self.chooser_state = {"live": live, "travel": 0.0}
 
         def paint(_widget, cr):
             level = self.recorder.level if time.monotonic() - self.recorder.level_updated_at < 0.4 else 0.0
@@ -299,6 +304,7 @@ class App(Session):
             window.set_opacity(min(1.0, step[0] / 6))
             return step[0] < 6
         GLib.timeout_add(16, fade)
+        return span
 
     def update_chooser(self, travel):
         if self.chooser_window:
