@@ -13,6 +13,13 @@ from dictation import session as session_module
 from dictation.session import Session
 
 
+@pytest.fixture(autouse=True)
+def small_stand_in_weights(request, monkeypatch):
+    # Size-only stand-ins: NTFS does not keep a truncated 2.4 GB file sparse, so CI wrote real zeros.
+    if 'real_parakeet' not in request.node.name:
+        monkeypatch.setattr(parakeet, 'MODEL_FILES', {name: (path, min(size, 1024), digest) for name, (path, size, digest) in parakeet.MODEL_FILES.items()})
+
+
 def test_default_config_keeps_whisper_medium_and_rejects_unknown_engines(tmp_path):
     assert (Config().engine, Config().model) == ('whisper', 'medium')
     path = tmp_path / 'config.json'

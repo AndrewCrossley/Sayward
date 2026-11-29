@@ -94,14 +94,15 @@ def test_incomplete_download_keeps_the_previous_usable_model(monkeypatch):
     from dictation import windows_app
     from dictation.core import Config
     app=windows_app.WindowsApp.__new__(windows_app.WindowsApp)
-    app.downloading=True;app.config=Config(model='medium');app.ready_model=True
-    app.setup_window=None
+    app.model_downloading=('whisper','tiny');app.speech_failed=None;app.state='idle';app.closed=False
+    app.config=Config(model='medium');app.ready_model=True;app.setup_window=None
     changes=[];app.set_state=lambda *args:changes.append(args)
-    app.save=lambda:pytest.fail('An incomplete model must not replace saved configuration')
+    app.persist=lambda **_:pytest.fail('An incomplete model must not replace saved configuration')
     monkeypatch.setattr(windows_app,'model_ready',lambda _:False)
-    app.download_finished('tiny',None)
-    assert app.config.model=='medium' and app.ready_model and not app.downloading
-    assert changes[0][0]=='error'
+    monkeypatch.setattr(app,'model_installed',lambda *_:False,raising=False)
+    app.speech_downloaded('whisper','tiny',None)
+    assert app.config.model=='medium' and not app.downloading and app.speech_failed[:2]==('whisper','tiny')
+    assert changes[0][0]=='error' and 'incomplete' in changes[0][1]
 
 
 def setup_fixture(choice_label):
