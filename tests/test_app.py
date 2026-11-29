@@ -111,5 +111,6 @@ def test_cues_play_as_a_named_client_so_a_muted_paplay_entry_cannot_silence_them
     app = App.__new__(App)
     app.config = Config(sound=True)
     app.cue('start')
-    assert calls and calls[0][:3] == ['paplay', '--client-name=Sayward', '--stream-name=Sayward cue']
-    assert calls[0][3].endswith('sounds/start.wav')
+    assert calls and calls[0][:4] == ['paplay', '--client-name=Sayward', '--stream-name=Sayward cue',
+                                      '--volume=65536']
+    assert calls[0][4].endswith('sounds/start.wav')

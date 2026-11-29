@@ -126,7 +126,10 @@ class App(Session):
         try:
             # A named client gets its own volume memory in the mixer: plain "paplay" shares one
             # restore entry with every other paplay user, and a muted entry silenced the cues.
-            subprocess.Popen(["paplay", "--client-name=Sayward", "--stream-name=Sayward cue", str(sound)],
+            # The explicit full volume also overrides a 0% the server saved for this name
+            # (a ~90 ms cue is too short to ever spot and fix in a mixer).
+            subprocess.Popen(["paplay", "--client-name=Sayward", "--stream-name=Sayward cue",
+                              "--volume=65536", str(sound)],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
