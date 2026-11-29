@@ -1,6 +1,6 @@
 # Sayward selectable speech model — 2026-11-29
 
-**Verdict: pending the Mint VM check** (source, measurements and review below).
+**Verdict: PASS WITH ISSUES.** All five done-when conditions are met; the Mint VM defects are fixed, and the remaining limits are listed below.
 
 ## Measurements
 
@@ -45,6 +45,31 @@ Every engine returned empty text for silence. Parakeet also returned empty text 
   - first-run Parakeet on Windows skipped the punctuation prompt;
   - a downgrade failed on the new config keys.
 - **Remaining limit (low):** a hand-edited custom Whisper folder is replaced by medium in the Linux tray after one switch to turbo.
+
+## Mint VM native check
+
+- **Setup:** `lab-mint-worker-06` (Linux Mint 22.3, 8 GiB RAM, 4 vCPU, CPU only), launched with `bin/dictation`.
+  - Only medium and the punctuation weights were seeded; Parakeet and turbo downloaded from Hugging Face inside the guest.
+  - Lease released. Evidence: `evidence/model-choice/OBSERVATIONS.md` (git-ignored), with screenshots and logs a–g.
+- **Scenarios:**
+  - **A, Whisper medium:** PASS.
+  - **B, switch to Parakeet:** PASS. Downloaded in ~1.5 min, no restart, CPU worker, text pasted.
+  - **C, Parakeet with a 1 s pause:** PASS. Both sentences kept.
+  - **D, switch to turbo:** FAILED, then fixed. `bin/dictation` exported `HF_HUB_OFFLINE=1` for the tray, so Hugging Face refused the download.
+    - The fix is that the launcher no longer sets the flag; the worker still forces offline inference.
+    - With the fix, turbo downloads, switches and dictates.
+  - **E, back to medium:** PASS. No download.
+  - **F, relaunch:** PASS. Parakeet stays selected.
+  - **G, Parakeet download blocked:** PASS. The failure is shown, medium stays selected, and the retry succeeded once the block was lifted.
+- **Guest suite (display :0, real Parakeet pause test enabled):** 187 passed, 1 failed. The failure was a tray-test fixture gap, now fixed.
+- **Worker peak RSS:** Parakeet 2.7–2.9 GB, medium 2.0 GB, turbo 2.1 GB.
+- **Also fixed:**
+  - download errors are now one short status line;
+  - an idle unload no longer hides "Downloading…".
+- **Limits (low):**
+  - choosing a Whisper item blocks the tray for a moment while faster-whisper is imported;
+  - a cold Parakeet load on a saturated HDD can exceed the 180 s worker-load timeout, and that timeout's message still says "shorter recording";
+  - a failed Parakeet retry re-hashes the 2.4 GB file before reporting.
 
 ---
 

@@ -169,7 +169,7 @@ def test_linux_tray_offers_three_models_and_tracks_the_choice(tmp_path):
     if not Gtk.init_check()[0]:
         pytest.skip('GTK needs a display')
     app = App.__new__(App)
-    app.config, app.menu, app.model_downloading = Config(parakeet_dir=str(tmp_path)), Gtk.Menu(), None
+    app.config, app.menu, app.model_downloading, app.speech_failed = Config(parakeet_dir=str(tmp_path)), Gtk.Menu(), None, None
     chosen = []
     app.choose_model = lambda *choice: chosen.append(choice)
     app.model_items = app.model_menu()
@@ -240,3 +240,24 @@ def test_unsaved_choice_is_reported_not_overwritten(session, tmp_path):
     session.persist = fail
     session.choose_model('parakeet')
     assert 'not saved' in session.states[-1] and 'read-only' in session.states[-1]
+
+
+def test_launcher_leaves_downloads_online_and_the_worker_offline():
+    # Mint VM 2026-11-29: HF_HUB_OFFLINE in the launcher made the tray's turbo download fail.
+    from pathlib import Path
+    launcher = (Path(__file__).parents[1]/'bin/dictation').read_text()
+    assert 'HF_HUB_OFFLINE=' not in launcher.replace('# Not HF_HUB_OFFLINE', '')
+    assert 'HF_HUB_OFFLINE="1"' in (Path(__file__).parents[1]/'dictation/core.py').read_text()
+
+
+def test_download_status_is_one_short_line_and_survives_the_idle_unload(session, monkeypatch):
+    gate = threading.Event()
+    def download(directory):
+        gate.wait(2); raise RuntimeError('x' * 500 + '\nTraceback detail')
+    monkeypatch.setattr(parakeet, 'download_model', download)
+    done = finished(session)
+    session.choose_model('parakeet')
+    session.unloaded()  # idle unload while downloading keeps the download status
+    assert 'Downloading' in session.states[-1]
+    gate.set(); assert done.wait(3)
+    assert 'Traceback' not in session.states[-1] and len(session.states[-1]) < 220

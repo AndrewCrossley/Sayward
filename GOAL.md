@@ -1,6 +1,6 @@
 # Sayward — selectable speech model (Whisper or Parakeet)
 
-Status: active, 2026-11-28. Approved by Andrew the same day ("Let's just make parakeet versus whisper and any other models an option to select"), relayed by the hypervisor session.
+Status: complete / frozen, 2026-11-29. Approved by Andrew on 2026-11-28 ("Let's just make parakeet versus whisper and any other models an option to select"), relayed by the hypervisor session. Verdict PASS WITH ISSUES; see VERIFICATION.md.
 
 Goal: Andrew can choose Sayward's speech-to-text model — Whisper medium (default, unchanged), Whisper large-v3-turbo, or NVIDIA Parakeet TDT 0.6B v3 — from the existing settings on Linux and Windows, and dictate with any of them.
 

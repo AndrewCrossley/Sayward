@@ -491,7 +491,8 @@ class Session:
                     fetch(model, cache_dir=self.config.cache_dir, use_auth_token=False)
                 error = None
             except Exception as exc:
-                error = str(exc)
+                lines = str(exc).strip().splitlines() or [type(exc).__name__]
+                error = lines[0][:160]  # a status line, not a traceback-sized menu label
             if not self.closed:
                 self.dispatch(self.speech_downloaded, engine, model, error)
         threading.Thread(target=run, daemon=True).start()
@@ -556,7 +557,7 @@ class Session:
 
     def unloaded(self, *_):
         # A click may start a fresh recording while the unload task completes.
-        if self.state not in ("recording", "working"):
+        if self.state not in ("recording", "working") and not self.model_downloading:
             self.set_state("idle", "Models unloaded — dictation saved; use Retry punctuation (Back)" if self.pending else "Models unloaded — ready")
         return False
 
