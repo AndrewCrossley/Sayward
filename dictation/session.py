@@ -228,6 +228,7 @@ class Session:
             self.submit_requested = True
             self.stop_click_at = None
             self.set_state('working', 'Paste + Enter requested — keep this text field focused')
+            self.cue('send')
             return
         if self.state == "working":
             return

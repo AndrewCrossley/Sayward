@@ -42,6 +42,20 @@ def result(app,text='Hello world.'):
     app.poll()
 
 
+def test_accepted_double_stop_plays_send_cue_once(app):
+    cues=[];app.cue=cues.append
+    stop(app);click(app,100.3)
+    assert cues==['stop','send']
+    click(app,100.5)
+    assert cues==['stop','send']
+
+
+def test_late_second_click_plays_no_send_cue(app):
+    cues=[];app.cue=cues.append
+    stop(app);click(app,100.8)
+    assert 'send' not in cues and not app.submit_requested
+
+
 @pytest.mark.parametrize('delay',[0.01,0.10,0.299,0.30,0.749,0.75])
 def test_double_stop_bypasses_start_debounce_and_enters_exactly_once(app,delay):
     stop(app);click(app,100+delay)
