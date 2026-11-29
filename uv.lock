@@ -469,6 +469,18 @@ wheels = [
 ]
 
 [[package]]
+name = "onnx-asr"
+version = "0.12.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4c/11/136f556cda02ecc172674dcea79232e9e84e74b951bbcd2e2722117f633b/onnx_asr-0.12.0.tar.gz", hash = "sha256:c1fcacddbced392f9f769ed5c6223f4ce739a6e4549346de33b9b520d4ead713", size = 45991, upload-time = "2026-07-15T00:09:58.852Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6a/60/2fa469a2ee674c35ab48821a1039762ae7b9d0b88188ac1012e779477f76/onnx_asr-0.12.0-py3-none-any.whl", hash = "sha256:5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a", size = 3980006, upload-time = "2026-07-15T00:09:57.322Z" },
+]
+
+[[package]]
 name = "onnxruntime"
 version = "1.31.0"
 source = { registry = "https://pypi.org/simple" }
@@ -731,6 +743,7 @@ dependencies = [
     { name = "certifi" },
     { name = "faster-whisper" },
     { name = "numpy" },
+    { name = "onnx-asr" },
     { name = "onnxruntime" },
     { name = "pillow", marker = "sys_platform == 'win32'" },
     { name = "pystray", marker = "sys_platform == 'win32'" },
@@ -761,6 +774,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2,<3" },
     { name = "nvidia-cublas-cu12", marker = "sys_platform == 'linux' and extra == 'gpu'", specifier = ">=12,<13" },
     { name = "nvidia-cudnn-cu12", marker = "sys_platform == 'linux' and extra == 'gpu'", specifier = ">=9,<10" },
+    { name = "onnx-asr", specifier = "==0.12.0" },
     { name = "onnxruntime", specifier = ">=1.20,<2" },
     { name = "pillow", marker = "sys_platform == 'win32'", specifier = ">=11,<13" },
     { name = "pystray", marker = "sys_platform == 'win32'", specifier = "==0.19.5" },

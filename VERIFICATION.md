@@ -1,3 +1,53 @@
+# Sayward selectable speech model — 2026-11-29
+
+**Verdict: pending the Mint VM check** (source, measurements and review below).
+
+## Measurements
+
+- **Clips:** 101 LibriSpeech test-clean utterances (every 26th by id; 40 speakers, 805 s, mean 8 s), plus the first 60 s and 180 s of those clips joined, plus 3 s of silence. Same clips and the same text normalisation for every row (lowercase, punctuation stripped). Harness: `qa/model-bakeoff.py`.
+- **Host:** RTX 3080 10 GB, 24 cores, 12 inference threads (Sayward's setting). One run each. Other agents were using the machine, so treat latency differences under ~20% as noise.
+- **Latency** is the time per clip with the model already loaded. **180 s** is one recording at Sayward's default length cap (reference ~485 words). **RAM/VRAM** are process peaks, including the 180 s input.
+
+| Model, runtime | Device | WER | Latency mean / p95 | 180 s recording | Peak RAM | Peak VRAM |
+|---|---|---|---|---|---|---|
+| Whisper medium, int8_float16 (**default**) | GPU | 3.15% | 0.28 / 0.62 s | 4.7 s, 484 words | 1.8 GB | 1.4 GB |
+| Whisper medium, int8 (CPU fallback) | CPU | 2.97% | 3.03 / 5.77 s | 29.8 s, 483 words | 2.3 GB | — |
+| Whisper large-v3-turbo, int8_float16 (**added**) | GPU | **2.45%** | **0.18 / 0.25 s** | 2.3 s, 487 words | 1.9 GB | 1.4 GB |
+| Whisper large-v3-turbo, int8 | CPU | 2.50% | 3.36 / 3.63 s | 27.8 s, 486 words | 2.1 GB | — |
+| Parakeet TDT 0.6B v3, fp32, Sayward's path (**added**) | CPU | **2.45%** | 0.52 / 0.90 s | 6.0 s, 485 words | 3.2 GB | — |
+| Parakeet fp32, onnx-asr directly (no long-input split) | CPU | 2.50% | 0.60 / 1.27 s | 11.6 s, 471 words | 3.8 GB | — |
+| Parakeet fp32 on ORT-GPU 1.22 (not shipped) | GPU | 2.50% | 0.056 / 0.075 s | 0.65 s | 1.4 GB | 5.0 GB |
+| Parakeet int8 (rejected) | CPU | 2.68% | 0.40 / 0.68 s | 10.1 s, **182 words** | 3.6 GB | — |
+
+Every engine returned empty text for silence. Parakeet also returned empty text for 3 s of −60 dB and −40 dB noise.
+
+**What decided the design:**
+- **The int8 Parakeet weights lose speech.** In one input, a pause of about 0.5 s (silence or low noise) made the int8 model drop every following sentence. 2 s pauses lost one sentence; 3 s pauses lost none. fp32 lost nothing in any case. Swapping halves showed the int8 **encoder** is at fault. The 180 s row shows the damage on real joins. Sayward therefore ships fp32: a ~2.5 GB download, not ~670 MB.
+- **Parakeet stays on CPU.** On the GPU it is ten times faster but peaked at 5 GB of VRAM. It would also need `onnxruntime-gpu` in place of Sayward's CPU `onnxruntime`. On CPU it is already about 0.5 s per sentence, uses no VRAM, and runs the same way on Windows.
+- **Split only long Parakeet recordings.** With int8, splitting every recording at 0.3 s or 1 s pauses (Silero VAD) fixed the losses but raised WER to 3.7% or 3.2%. With fp32, recordings up to 120 s go in whole: 120 s peaked at 3.2 GB of RAM. Longer ones are split at pauses of 1 s or more to bound attention memory.
+- **large-v3-turbo earns a slot.** On the GPU it matched Parakeet's accuracy, was the fastest, and needed the same VRAM as medium. It is a faster-whisper drop-in. On CPU it is as slow as medium, so it is labelled best on GPU.
+- **Not added:** Qwen3-ASR and Canary (excluded: 5–8 GB VRAM and extra aligners); Whisper large-v3 (turbo matches it here at a fraction of the decoder cost).
+- **Punctuation:** Parakeet writes its own punctuation and capitals, about as many marks as Whisper (312 vs 301 over the 101 clips). Sayward's punctuation pass changed 27 Parakeet outputs and 28 Whisper outputs, and doubled no marks. It stays unchanged for every engine.
+- **Medium stays the default,** as Andrew asked. On this clean read speech, turbo (GPU) and Parakeet (CPU) each make about a fifth fewer errors. LibriSpeech test-clean is easier than dictation in a room. The published Open ASR leaderboard averages (Parakeet ~6.3%, Whisper ~7.4–9%) cover harder sets.
+
+## Source
+
+- `Config.engine` (`whisper` | `parakeet`) plus the existing `model`. Old configs load as Whisper. Unknown keys are now ignored, so later or earlier config files still start.
+- The worker has two engines behind `transcribe(path) -> text`. Device admission and CUDA→CPU fallback are unchanged for Whisper; Parakeet always gets `cpu`.
+- `Session.choose_model` persists the choice and unloads the worker through the serial executor, so it applies from the next recording with no restart. Missing weights download first: Parakeet through the pinned, SHA-256-checked downloader shared with punctuation; Whisper through faster-whisper. A failed or incomplete download keeps the current model and says why.
+- **Linux:** tray → Speech model has three radio items. **Windows:** the Model setup list gains turbo and Parakeet, and every choice now goes through the same switch, so an installed model switches offline.
+- Word timestamps are not exposed: nothing in Sayward uses them.
+- **Independent review** (Opus) found one critical, two high and three medium issues; all are fixed with regressions:
+  - the Windows folder picker shadowed the new switch, so picking Parakeet crashed;
+  - `install.sh` built a Systran repo id that does not exist for turbo;
+  - Windows could not switch back to a cached Whisper model offline;
+  - download failures were hidden or overwritten;
+  - first-run Parakeet on Windows skipped the punctuation prompt;
+  - a downgrade failed on the new config keys.
+- **Remaining limit (low):** a hand-edited custom Whisper folder is replaced by medium in the Linux tray after one switch to turbo.
+
+---
+
 # Sayward hold-to-choose switch and named cues — 2026-11-28
 
 **Verdict: PASS** for the Mint X11 scope in GOAL.md. Linux-only behaviour; Windows CI runs the full suite.

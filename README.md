@@ -51,6 +51,10 @@ On Windows, focus the destination and press Forward for recovery; the tray offer
 
 A changed native window/control focus prevents automatic insertion; recover with Forward. Different fields within one browser/native window cannot always be distinguished, so keep the intended field focused. Applications that block clipboard insertion, games, remote desktops, Wayland and arbitrary secure fields are outside scope.
 
+## Speech model
+
+Whisper medium stays the default. Linux tray → **Speech model**, or Windows tray → **Model setup**, also offers **Parakeet TDT 0.6B v3** (NVIDIA, CC-BY-4.0). Parakeet runs on the CPU only and never takes GPU memory. Measured on clean read English it makes fewer errors than Whisper medium, takes about 0.6 s per sentence-length clip (Whisper medium on an NVIDIA GPU: about 0.3 s; on CPU: about 3 s), and needs up to ~4 GB of RAM for a 3-minute recording. It writes its own punctuation and capitals; Sayward's punctuation pass still runs and keeps existing marks. The first choice downloads its pinned, hash-checked files (~2.5 GB). After that the switch takes effect on the next recording, with no restart. Whisper's language setting does not apply: Parakeet detects the language itself. See VERIFICATION.md for the measurements.
+
 ## Optional issue recording (Linux X11)
 
 Sayward can drive a separate `record-issue` command (screen video + microphone + mouse/keyboard events on one clock, for showing a bug to someone fixing it). Sayward never records the screen itself, and nothing changes unless that command exists: set `"issue_recorder"` in the config to its path, or put `record-issue` on PATH, then restart Sayward. It provides `record-issue start` and `record-issue stop` and marks a live recording with `$RECORD_ISSUE_ROOT/.active` (default `~/.local/share/issue-sessions`).

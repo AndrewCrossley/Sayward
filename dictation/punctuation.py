@@ -38,9 +38,9 @@ def _valid(path, size, digest):
 
 
 @contextmanager
-def _download_lock(directory):
+def _download_lock(directory, label='punctuation'):
     # OS locks are released even when Quit interrupts the daemon downloader.
-    with (directory/'punctuation-download.lock').open('a+b') as lock:
+    with (directory/f'{label}-download.lock').open('a+b') as lock:
         if lock.seek(0, 2) == 0:
             lock.write(b'\0');lock.flush()
         lock.seek(0)
@@ -52,7 +52,7 @@ def _download_lock(directory):
                 import fcntl
                 fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            raise RuntimeError('Another punctuation download is already in progress') from error
+            raise RuntimeError(f'Another {label} download is already in progress') from error
         try:
             yield
         finally:
@@ -63,42 +63,43 @@ def _download_lock(directory):
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
-def download_model(directory):
-    """User-triggered setup only; install integrity-checked files atomically."""
+def download_model(directory, repo=None, revision=None, files=None, label='punctuation'):
+    """User-triggered setup only; install integrity-checked pinned files atomically."""
+    repo, revision, files = repo or MODEL_REPO, revision or MODEL_REVISION, files or MODEL_FILES
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    with _download_lock(directory):
+    with _download_lock(directory, label):
         # Only the lock owner may retire leftovers from an interrupted setup.
-        for stale in directory.glob('sayward-punctuation-*.part'):
+        for stale in directory.glob(f'sayward-{label}-*.part'):
             stale.unlink()
-        _download_files(directory)
+        _download_files(directory, repo, revision, files, label)
 
 
-def _download_files(directory):
+def _download_files(directory, repo, revision, files, label):
     import certifi
     import ssl
     context = ssl.create_default_context()
     # Fresh Windows stores may not yet contain the model CDN's public roots.
     # Extend system/enterprise roots with the bundled CA set; never disable TLS.
     context.load_verify_locations(cafile=certifi.where())
-    for name, (remote, size, digest) in MODEL_FILES.items():
+    for name, (remote, size, digest) in files.items():
         destination = directory/name
         if _valid(destination, size, digest):
             continue
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(dir=directory, prefix='sayward-punctuation-', suffix='.part', delete=False) as output:
+            with tempfile.NamedTemporaryFile(dir=directory, prefix=f'sayward-{label}-', suffix='.part', delete=False) as output:
                 temporary = Path(output.name)
-                url = f'https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REVISION}/{remote}'
+                url = f'https://huggingface.co/{repo}/resolve/{revision}/{remote}'
                 with urlopen(url, timeout=30, context=context) as response:
                     total = 0
                     while chunk := response.read(1024*1024):
                         total += len(chunk)
                         if total > size:
-                            raise RuntimeError('Punctuation download exceeds its expected size')
+                            raise RuntimeError(f'{label.capitalize()} download exceeds its expected size')
                         output.write(chunk)
             if not _valid(temporary, size, digest):
-                raise RuntimeError('Punctuation download failed its integrity check')
+                raise RuntimeError(f'{label.capitalize()} download failed its integrity check')
             temporary.replace(destination)
         finally:
             if temporary:

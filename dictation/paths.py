@@ -17,6 +17,11 @@ def punctuation_directory():
     return str(root/'punctuation')
 
 
+def parakeet_directory():
+    root = data_directory() if sys.platform == 'win32' else Path.home()/'.cache/system-dictation'
+    return str(root/'parakeet')
+
+
 def config_path():
     default = data_directory()/'config.json' if sys.platform == 'win32' else Path.home()/'.config/system-dictation/config.json'
     return Path(os.environ.get('DICTATION_CONFIG', str(default)))

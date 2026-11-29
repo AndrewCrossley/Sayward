@@ -102,3 +102,39 @@ def test_incomplete_download_keeps_the_previous_usable_model(monkeypatch):
     app.download_finished('tiny',None)
     assert app.config.model=='medium' and app.ready_model and not app.downloading
     assert changes[0][0]=='error'
+
+
+def setup_fixture(choice_label):
+    from dictation.windows_app import WindowsApp
+    app=WindowsApp.__new__(WindowsApp)
+    app.state='idle';app.model_downloading=None
+    app.model_choice=SimpleNamespace(get=lambda:choice_label)
+    chosen=[];app.choose_model=lambda *args:chosen.append(args)
+    return app,chosen
+
+
+def test_setup_routes_every_choice_through_the_shared_switch():
+    from dictation.windows_app import CHOICES,PARAKEET_CHOICE
+    app,chosen=setup_fixture(PARAKEET_CHOICE)
+    app.download()
+    turbo=next(label for label,value in CHOICES.items() if value=='large-v3-turbo')
+    app.model_choice=SimpleNamespace(get=lambda:turbo);app.download()
+    assert chosen==[('parakeet',),('whisper','large-v3-turbo')]
+    app.model_downloading=('parakeet','medium');app.download()
+    assert len(chosen)==2
+
+
+def test_folder_picker_does_not_shadow_the_model_switch():
+    from dictation.windows_app import WindowsApp
+    from dictation.session import Session
+    assert WindowsApp.choose_model is Session.choose_model and callable(WindowsApp.choose_folder)
+
+
+def test_finished_download_offers_punctuation_setup_when_missing(monkeypatch,tmp_path):
+    from dictation import windows_app
+    from dictation.core import Config
+    app=windows_app.WindowsApp.__new__(windows_app.WindowsApp)
+    app.config=Config(punctuation_dir=str(tmp_path))
+    opened=[];app.setup_punctuation=lambda:opened.append(True)
+    app.speech_installed()
+    assert opened==[True]

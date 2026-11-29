@@ -1,4 +1,4 @@
-"""Audio capture and isolated, lazy Whisper worker lifecycle."""
+"""Audio capture and isolated, lazy speech-model worker lifecycle."""
 from dataclasses import dataclass, field
 import json
 import math
@@ -11,12 +11,18 @@ import tempfile
 import threading
 import time
 import wave
-from .paths import cache_directory, punctuation_directory
+from .paths import cache_directory, parakeet_directory, punctuation_directory
+
+
+ENGINES = ("whisper", "parakeet")
 
 
 @dataclass
 class Config:
+    # Speech engine: "whisper" (model below) or "parakeet" (CPU ONNX, weights in parakeet_dir).
+    engine: str = "whisper"
     model: str = "medium"
+    parakeet_dir: str = field(default_factory=parakeet_directory)
     cache_dir: str = field(default_factory=cache_directory)
     punctuation_dir: str = field(default_factory=punctuation_directory)
     button: int = 8
@@ -38,11 +44,14 @@ class Config:
         data = json.loads(Path(path).read_text()) if Path(path).exists() else {}
         if "paste_button" not in data and data.get("button") == 9:
             data["paste_button"] = 8
-        cfg = cls(**data)
+        # Ignore keys from other Sayward versions so a downgrade or upgrade still starts.
+        cfg = cls(**{key: value for key, value in data.items() if key in cls.__dataclass_fields__})
         if not 6 <= cfg.button <= 32 or not 6 <= cfg.paste_button <= 32:
             raise ValueError("Choose an extra mouse button between 6 and 32.")
         if cfg.button == cfg.paste_button:
             raise ValueError("Recording and paste need different mouse buttons.")
+        if cfg.engine not in ENGINES:
+            raise ValueError(f"Unknown speech engine {cfg.engine!r}; choose whisper or parakeet.")
         if cfg.idle_seconds < 1 or not 1 <= cfg.max_record_seconds <= 600:
             raise ValueError("Invalid idle or recording duration.")
         return cfg
@@ -163,7 +172,9 @@ class Engine:
         if self.process and self.process.poll() is None:
             if self.device != "cuda" or self.free_memory() >= self.config.gpu_running_reserve_mb:
                 return self.device
-        device = "cuda" if self.free_memory() >= self.config.gpu_min_free_mb else "cpu"
+        # Parakeet runs on CPU only (onnxruntime CPU build); it never takes VRAM.
+        cpu_only = self.config.engine == "parakeet"
+        device = "cuda" if not cpu_only and self.free_memory() >= self.config.gpu_min_free_mb else "cpu"
         try:
             self._start(device)
         except Exception:
