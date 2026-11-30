@@ -94,11 +94,48 @@ def test_incomplete_download_keeps_the_previous_usable_model(monkeypatch):
     from dictation import windows_app
     from dictation.core import Config
     app=windows_app.WindowsApp.__new__(windows_app.WindowsApp)
-    app.downloading=True;app.config=Config(model='medium');app.ready_model=True
-    app.setup_window=None
+    app.model_downloading=('whisper','tiny');app.speech_failed=None;app.state='idle';app.closed=False
+    app.config=Config(model='medium');app.ready_model=True;app.setup_window=None
     changes=[];app.set_state=lambda *args:changes.append(args)
-    app.save=lambda:pytest.fail('An incomplete model must not replace saved configuration')
+    app.persist=lambda **_:pytest.fail('An incomplete model must not replace saved configuration')
     monkeypatch.setattr(windows_app,'model_ready',lambda _:False)
-    app.download_finished('tiny',None)
-    assert app.config.model=='medium' and app.ready_model and not app.downloading
-    assert changes[0][0]=='error'
+    monkeypatch.setattr(app,'model_installed',lambda *_:False,raising=False)
+    app.speech_downloaded('whisper','tiny',None)
+    assert app.config.model=='medium' and not app.downloading and app.speech_failed[:2]==('whisper','tiny')
+    assert changes[0][0]=='error' and 'incomplete' in changes[0][1]
+
+
+def setup_fixture(choice_label):
+    from dictation.windows_app import WindowsApp
+    app=WindowsApp.__new__(WindowsApp)
+    app.state='idle';app.model_downloading=None
+    app.model_choice=SimpleNamespace(get=lambda:choice_label)
+    chosen=[];app.choose_model=lambda *args:chosen.append(args)
+    return app,chosen
+
+
+def test_setup_routes_every_choice_through_the_shared_switch():
+    from dictation.windows_app import CHOICES,PARAKEET_CHOICE
+    app,chosen=setup_fixture(PARAKEET_CHOICE)
+    app.download()
+    turbo=next(label for label,value in CHOICES.items() if value=='large-v3-turbo')
+    app.model_choice=SimpleNamespace(get=lambda:turbo);app.download()
+    assert chosen==[('parakeet',),('whisper','large-v3-turbo')]
+    app.model_downloading=('parakeet','medium');app.download()
+    assert len(chosen)==2
+
+
+def test_folder_picker_does_not_shadow_the_model_switch():
+    from dictation.windows_app import WindowsApp
+    from dictation.session import Session
+    assert WindowsApp.choose_model is Session.choose_model and callable(WindowsApp.choose_folder)
+
+
+def test_finished_download_offers_punctuation_setup_when_missing(monkeypatch,tmp_path):
+    from dictation import windows_app
+    from dictation.core import Config
+    app=windows_app.WindowsApp.__new__(windows_app.WindowsApp)
+    app.config=Config(punctuation_dir=str(tmp_path))
+    opened=[];app.setup_punctuation=lambda:opened.append(True)
+    app.speech_installed()
+    assert opened==[True]

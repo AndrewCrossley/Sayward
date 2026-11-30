@@ -9,6 +9,8 @@ from dictation import media
 from dictation.core import Config
 from dictation.session import Session
 
+linux_hold = pytest.mark.skipif(not sys.platform.startswith('linux'), reason='MPRIS hold is Linux-only (fcntl, /proc); MediaPauser is a no-op elsewhere')
+
 
 @pytest.fixture
 def players(monkeypatch):
@@ -26,6 +28,7 @@ def players(monkeypatch):
     return state
 
 
+@linux_hold
 def test_single_holder_pauses_only_playing_and_resumes_only_those(players):
     media.acquire("sayward-1")
     assert players == {"org.mpris.MediaPlayer2.chromium": "Paused", "org.mpris.MediaPlayer2.vlc": "Paused"}
@@ -33,6 +36,7 @@ def test_single_holder_pauses_only_playing_and_resumes_only_those(players):
     assert players == {"org.mpris.MediaPlayer2.chromium": "Playing", "org.mpris.MediaPlayer2.vlc": "Paused"}
 
 
+@linux_hold
 @pytest.mark.parametrize("first_out", ["sayward", "tellword"])
 def test_media_stays_paused_until_the_last_holder_releases(players, first_out):
     media.acquire("tellword-1")
@@ -44,6 +48,7 @@ def test_media_stays_paused_until_the_last_holder_releases(players, first_out):
     assert players["org.mpris.MediaPlayer2.chromium"] == "Playing"
 
 
+@linux_hold
 def test_resume_skips_a_player_the_user_stopped_meanwhile(players):
     media.acquire("sayward-1")
     players["org.mpris.MediaPlayer2.chromium"] = "Stopped"
@@ -51,6 +56,7 @@ def test_resume_skips_a_player_the_user_stopped_meanwhile(players):
     assert players["org.mpris.MediaPlayer2.chromium"] == "Stopped"
 
 
+@linux_hold
 def test_a_crashed_holder_cannot_keep_media_paused(players):
     dead = subprocess.Popen([sys.executable, "-c", "pass"]); dead.wait()
     media.acquire("tellword-dead", pid=dead.pid)
@@ -62,6 +68,7 @@ def test_a_crashed_holder_cannot_keep_media_paused(players):
     assert state == {"holds": {}, "paused": []}
 
 
+@linux_hold
 def test_hold_records_a_live_process_identity():
     media.acquire("sayward-1")
     holds = json.loads((media.hold_dir() / "state.json").read_text())["holds"]

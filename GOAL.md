@@ -1,4 +1,23 @@
-# Sayward — hold-to-choose switch and audible cues
+# Sayward — selectable speech model (Whisper or Parakeet)
+
+Status: complete / frozen, 2026-11-29. Approved by Andrew on 2026-11-28 ("Let's just make parakeet versus whisper and any other models an option to select"), relayed by the hypervisor session. Verdict PASS WITH ISSUES; see VERIFICATION.md.
+
+Goal: Andrew can choose Sayward's speech-to-text model — Whisper medium (default, unchanged), Whisper large-v3-turbo, or NVIDIA Parakeet TDT 0.6B v3 — from the existing settings on Linux and Windows, and dictate with any of them.
+
+Done when:
+1. The Linux tray and the Windows Model setup both offer the choice; the choice persists in config and takes effect on the next recording without a restart (the running worker is unloaded and the next capture loads the new model).
+2. Parakeet runs behind a small engine interface in the existing isolated worker, lazy-loads and idle-unloads like Whisper, and works on CPU on both OSs without PyTorch/NeMo. Its weights are an explicit, pinned, hash-verified download; offline inference only.
+3. With no change to config, Whisper behaviour (model, device admission, CUDA→CPU fallback, punctuation pass) is unchanged.
+4. VERIFICATION.md records a measured comparison on the same clips: WER on LibriSpeech test-clean, latency per clip, peak VRAM and RAM, GPU and CPU. Any further model is added only if those numbers justify it (2026-11-29: large-v3-turbo did — on the GPU it matched Parakeet's accuracy at medium's VRAM and was the fastest).
+5. Full suite and Windows + Linux CI pass; a native Mint VM check shows dictation working with each engine.
+
+Excluded: Qwen3-ASR, Canary and other models needing >3 GB VRAM or extra aligners; word timestamps in Sayward (no consumer); changes to the record-issue-session skill's transcription; a new release/installer build (Windows ships at the next release); streaming recognition; languages beyond the current setting.
+
+Proof: tests/test_engine.py plus the full suite; benchmark script and table in VERIFICATION.md; Mint VM observations (local evidence under the main checkout's ignored evidence/model-choice/).
+
+---
+
+# Completed milestone — hold-to-choose switch and audible cues
 
 Status: complete / frozen, 2026-11-28 (requested by Andrew the same day after using the issue-recording milestone). Verdict PASS; see VERIFICATION.md. It refines that milestone's gesture and fixes a cue regression; it does not reopen anything else.
 

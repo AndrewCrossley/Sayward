@@ -28,19 +28,16 @@ fi
 # Reuse the existing cached revision; download only if setup needs weights.
 .venv/bin/python - <<'PY'
 from dictation.core import Config
-from huggingface_hub import snapshot_download
-from huggingface_hub.errors import LocalEntryNotFoundError
+from dictation.session import whisper_ready
 from pathlib import Path
 c = Config.load(Path.home()/'.config/system-dictation/config.json')
-if not Path(c.model).is_dir():
-    args = dict(repo_id='Systran/faster-whisper-'+c.model, cache_dir=c.cache_dir,
-                allow_patterns=['config.json','model.bin','tokenizer.json','vocabulary.*'])
-    try:
-        cached = Path(snapshot_download(**args, local_files_only=True))
-        if not all((cached/name).is_file() for name in ['config.json','model.bin','tokenizer.json']):
-            raise LocalEntryNotFoundError('Model cache is incomplete')
-    except LocalEntryNotFoundError:
-        snapshot_download(**args)
+if c.engine == 'parakeet':
+    from dictation.parakeet import download_model, DOWNLOAD_SIZE
+    print(f'Setting up the Parakeet speech model ({DOWNLOAD_SIZE} on first install).')
+    download_model(c.parakeet_dir)
+elif not whisper_ready(c.model, c.cache_dir):
+    from faster_whisper.utils import download_model
+    download_model(c.model, cache_dir=c.cache_dir)  # knows aliases such as large-v3-turbo
 PY
 echo 'Setting up the local punctuation model (~300 MB on first install). Speech/text stay local.'
 .venv/bin/python -m dictation.punctuation

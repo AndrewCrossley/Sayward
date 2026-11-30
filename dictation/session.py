@@ -4,6 +4,7 @@ from pathlib import Path
 import time
 import threading
 from .core import Engine, Recorder, TranscriptHistory
+from . import parakeet
 from .media import MediaPauser
 from .punctuation import Punctuator, download_model, insertion_text, validate_words
 
@@ -12,6 +13,19 @@ from .punctuation import Punctuator, download_model, insertion_text, validate_wo
 # issue recording, and releasing Back chooses. A tap just dictates.
 HOLD_SECONDS, ISSUE_TRAVEL_PX, HOLD_LIMIT = 0.3, 108, 20.0
 SEEN_SECONDS = 0.15  # the switch must be on screen this long before a release can switch modes
+
+
+def whisper_ready(model, cache_dir):
+    """A faster-whisper model name or folder with every file the worker loads offline."""
+    def complete(path):
+        return all((path/name).is_file() for name in ('model.bin', 'config.json', 'tokenizer.json')) and any((path/name).is_file() for name in ('vocabulary.txt', 'vocabulary.json'))
+    if Path(model).is_dir():
+        return complete(Path(model))
+    try:
+        from faster_whisper.utils import download_model
+        return complete(Path(download_model(model, cache_dir=cache_dir, local_files_only=True, use_auth_token=False)))
+    except Exception:
+        return False
 
 
 class Session:
@@ -23,6 +37,8 @@ class Session:
         self.pending = None
         self.punctuation_downloading = False
         self.punctuation_setup_message = ''
+        self.model_downloading = None  # (engine, model) while a speech-model download runs
+        self.speech_failed = None  # (engine, model, message) after a failed download
         self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self.state, self.started = 'idle', 0
         self.history, self.target = TranscriptHistory(), None
@@ -447,6 +463,83 @@ class Session:
     def punctuation_changed(self):
         """Presentations update their revisitable setup controls on the UI thread."""
 
+    def engine_label(self, engine=None, model=None):
+        if (engine or self.config.engine) == 'parakeet':
+            return parakeet.LABEL
+        return f'Whisper {Path(model or self.config.model).name}'
+
+    def model_installed(self, engine, model):
+        return parakeet.model_ready(self.config.parakeet_dir) if engine == 'parakeet' else whisper_ready(model, self.config.cache_dir)
+
+    def choose_model(self, engine, model=None):
+        """Switch speech model without a restart: the serial executor unloads the
+        worker after any in-flight job, and the next recording loads the new one."""
+        model = model or self.config.model
+        if self.model_downloading:
+            return self.model_changed()
+        if not self.model_installed(engine, model):
+            return self.download_speech(engine, model)
+        if (engine, model) != (self.config.engine, self.config.model):
+            self.config.engine, self.config.model = engine, model
+            note = ''
+            try:
+                self.persist(engine=engine, model=model)
+            except OSError as exc:
+                note = f' (choice not saved — {exc})'
+            self.submit(self.engine.close, lambda *_: False)
+            if self.state not in ('recording', 'working'):
+                self.set_state('idle', f'Speech model: {self.engine_label()} — loads on next recording{note}')
+        self.model_changed()
+
+    def download_speech(self, engine, model):
+        self.model_downloading, self.speech_failed = (engine, model), None
+        label = self.engine_label(engine, model)
+        if self.state not in ('recording', 'working'):
+            size = f' ({parakeet.DOWNLOAD_SIZE})' if engine == 'parakeet' else ''
+            self.set_state(self.state, f'Downloading {label}{size} — keep Sayward open')
+        self.model_changed()
+        def run():
+            try:
+                if engine == 'parakeet':
+                    parakeet.download_model(self.config.parakeet_dir)
+                else:
+                    from faster_whisper.utils import download_model as fetch
+                    fetch(model, cache_dir=self.config.cache_dir, use_auth_token=False)
+                error = None
+            except Exception as exc:
+                lines = str(exc).strip().splitlines() or [type(exc).__name__]
+                error = lines[0][:160]  # a status line, not a traceback-sized menu label
+            if not self.closed:
+                self.dispatch(self.speech_downloaded, engine, model, error)
+        threading.Thread(target=run, daemon=True).start()
+
+    def speech_downloaded(self, engine, model, error):
+        self.model_downloading = None
+        label = self.engine_label(engine, model)
+        if not error and not self.model_installed(engine, model):
+            error = 'downloaded files are incomplete'
+        if error:
+            # Kept for the setup views: a failure during a recording must not vanish.
+            self.speech_failed = (engine, model, f'{label} download failed — {error}')
+            if self.state not in ('recording', 'working'):
+                self.set_state('error', self.speech_failed[2])
+            self.model_changed()
+            return
+        current = (engine, model) == (self.config.engine, self.config.model)
+        self.choose_model(engine, model)
+        if current and self.state not in ('recording', 'working'):
+            self.set_state('idle', f'{label} ready — Back thumb button to record')
+        self.speech_installed()
+
+    def speech_installed(self):
+        """Presentations may continue first-run setup after a speech download."""
+
+    def persist(self, **changes):
+        """Presentations save changed settings to their config file."""
+
+    def model_changed(self):
+        """Presentations refresh their model choice on the UI thread."""
+
     def cancel(self):
         if self.state == "recording":
             self.clear_submission()
@@ -481,7 +574,7 @@ class Session:
 
     def unloaded(self, *_):
         # A click may start a fresh recording while the unload task completes.
-        if self.state not in ("recording", "working"):
+        if self.state not in ("recording", "working") and not self.model_downloading:
             self.set_state("idle", "Models unloaded — dictation saved; use Retry punctuation (Back)" if self.pending else "Models unloaded — ready")
         return False
 

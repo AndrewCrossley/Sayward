@@ -17,6 +17,8 @@ from .desktop import Desktop
 from .issue import IssueRecorder, LevelMonitor, find_recorder
 from .session import Session
 from .punctuation import insertion_text, model_ready as punctuation_ready
+from .parakeet import DOWNLOAD_SIZE as PARAKEET_SIZE, model_ready as parakeet_ready
+TURBO = "large-v3-turbo"
 
 
 class App(Session):
@@ -71,11 +73,13 @@ class App(Session):
         pause.set_active(config.pause_media)
         pause.connect("toggled", lambda item: setattr(self.config, "pause_media", item.get_active()))
         self.menu.append(pause)
+        self.model_items = self.model_menu()
         self.item("Unload model now", lambda _: self.unload())
         self.item("Quit", lambda _: self.quit())
         self.menu.show_all()
         self.indicator.set_menu(self.menu)
         self.set_state("idle", "Ready — Back thumb button to record")
+        self.model_changed()
         GLib.timeout_add(20, self.poll)
         GLib.timeout_add(100, self.meter)
         GLib.timeout_add_seconds(1, self.tick)
@@ -233,6 +237,51 @@ class App(Session):
                 self.indicator.set_icon_full(self.icon(self.state), self.status_item.get_label())
         self.meter_frame = None
         return False
+
+    def model_choices(self):
+        """(engine, model) per tray item: the configured Whisper model (medium by default), turbo, Parakeet."""
+        base = self.config.model if self.config.model != TURBO else "medium"
+        return [("whisper", base), ("whisper", TURBO), ("parakeet", self.config.model)]
+
+    def model_menu(self):
+        parent = Gtk.MenuItem(label="Speech model")
+        submenu, group, items = Gtk.Menu(), None, []
+        self.syncing_model = False
+        for index in range(3):
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(group, "")
+            group = group or item
+            item.connect("toggled", lambda widget, i=index: widget.get_active() and not self.syncing_model and self.choose_model(*self.model_choices()[i]))
+            submenu.append(item)
+            items.append(item)
+        parent.set_submenu(submenu)
+        self.menu.append(parent)
+        return items
+
+    def model_changed(self):
+        busy = self.model_downloading
+        self.syncing_model = True
+        try:
+            for item, (engine, model) in zip(self.model_items, self.model_choices()):
+                if engine == "parakeet":
+                    note = "" if parakeet_ready(self.config.parakeet_dir) else f", downloads {PARAKEET_SIZE}"
+                    label = f"{self.engine_label(engine)} (CPU only{note})"
+                else:
+                    label = self.engine_label(engine, model) + (" (default)" if model == "medium" else " (best on GPU)" if model == TURBO else "")
+                matches = lambda pair: pair and pair[0] == engine and (engine == "parakeet" or pair[1] == model)
+                if matches(busy):
+                    label += " — downloading…"
+                elif matches(self.speech_failed):
+                    label += " — download failed; choose to retry"
+                item.set_label(label)
+                item.set_active(engine == self.config.engine and (engine == "parakeet" or model == self.config.model))
+                item.set_sensitive(not busy)
+        finally:
+            self.syncing_model = False
+        return False
+
+    def persist(self, **changes):
+        if self.config_path:
+            Config.update_file(self.config_path, **changes)
 
     def set_back_chooser(self, enabled):
         self.config.back_chooser = enabled

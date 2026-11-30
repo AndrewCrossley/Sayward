@@ -13,22 +13,19 @@ from tkinter.scrolledtext import ScrolledText
 
 from .core import Config
 from .paths import config_path, assets
-from .session import Session
+from .session import Session, whisper_ready
 from .punctuation import insertion_text, model_ready as punctuation_ready
+from . import parakeet
 from .windows_native import Desktop, Singleton, U, C, W
 
 
+WHISPER_SIZES=('medium','large-v3-turbo','small','base','tiny')
+PARAKEET_CHOICE=f'{parakeet.LABEL} — most accurate without a GPU ({parakeet.DOWNLOAD_SIZE})'
+CHOICES={**{f'Whisper {size}'+{'medium':' (default)','large-v3-turbo':' — most accurate with an NVIDIA GPU (~1.6 GB)'}.get(size,''):size for size in WHISPER_SIZES},PARAKEET_CHOICE:'parakeet'}
+
+
 def model_ready(config):
-    def complete(path):
-        return all((path/name).is_file() for name in ('model.bin','config.json','tokenizer.json')) and any((path/name).is_file() for name in ('vocabulary.txt','vocabulary.json'))
-    if Path(config.model).is_dir():
-        return complete(Path(config.model))
-    try:
-        from faster_whisper.utils import download_model
-        path=Path(download_model(config.model,cache_dir=config.cache_dir,local_files_only=True,use_auth_token=False))
-        return complete(path)
-    except Exception:
-        return False
+    return parakeet.model_ready(config.parakeet_dir) if config.engine=='parakeet' else whisper_ready(config.model,config.cache_dir)
 
 
 class WindowsApp(Session):
@@ -50,7 +47,6 @@ class WindowsApp(Session):
         self.history_window=None
         self.setup_window=None
         self.punctuation_window=None
-        self.downloading=False
         self.status='Ready — Back thumb button to record'
         self.tray_frame=None
         self.ready_model=model_ready(config)
@@ -319,16 +315,17 @@ class WindowsApp(Session):
         box=ttk.Frame(self.setup_window,padding=18);box.pack(fill='both',expand=True)
         ttk.Label(box,text='Choose your local speech model',font=('Segoe UI',14,'bold')).pack(anchor='w')
         details=ScrolledText(box,height=5,wrap='word',font='TkDefaultFont',relief='flat')
-        details.insert('1.0','Medium is the original quality setting (~1.5 GB download). Small uses less disk and is faster on CPU.\nInternet is needed only to download model files from Hugging Face. Your audio is never uploaded.\nAfter speech setup, Punctuation setup downloads its separate local model (~300 MB).\nCompatible NVIDIA CUDA 12/cuDNN 9 is used when available; otherwise CPU is automatic.')
+        details.insert('1.0','Whisper medium is the default (~1.5 GB download; uses an NVIDIA GPU when available). Whisper large-v3-turbo is more accurate and faster with a GPU, but slow on CPU. '+parakeet.LABEL+' (NVIDIA, CC-BY-4.0) is as accurate, runs on CPU only and is fast there. Small uses less disk and is faster on CPU.\nInternet is needed only to download model files from Hugging Face. Your audio is never uploaded.\nAfter speech setup, Punctuation setup downloads its separate local model (~300 MB).\nCompatible NVIDIA CUDA 12/cuDNN 9 is used when available; otherwise CPU is automatic.')
         details.config(state='disabled')
-        self.model_choice=ttk.Combobox(box,values=('medium','small','base','tiny'),state='readonly')
-        self.model_choice.set(self.config.model if self.config.model in ('medium','small','base','tiny') else 'medium')
+        self.model_choice=ttk.Combobox(box,values=tuple(CHOICES),state='readonly')
+        current='parakeet' if self.config.engine=='parakeet' else self.config.model if self.config.model in WHISPER_SIZES else 'medium'
+        self.model_choice.set(next(label for label,value in CHOICES.items() if value==current))
         self.setup_status=tk.StringVar(value='Downloading model files. Keep Sayward open.' if self.downloading else 'Ready to download, or choose an existing model folder.')
         status_label=ttk.Label(box,textvariable=self.setup_status,wraplength=600)
         self.download_progress=ttk.Progressbar(box,mode='indeterminate')
         if self.downloading:self.download_progress.start()
-        self.download_button=ttk.Button(box,text='Download selected model',command=self.download)
-        self.choose_button=ttk.Button(box,text='Use existing model folder',command=self.choose_model)
+        self.download_button=ttk.Button(box,text='Use selected model (downloads if needed)',command=self.download)
+        self.choose_button=ttk.Button(box,text='Use existing model folder',command=self.choose_folder)
         ttk.Button(box,text='Close setup',command=self.setup_window.destroy).pack(side='bottom',fill='x')
         self.choose_button.pack(side='bottom',fill='x',pady=5)
         self.download_button.pack(side='bottom',fill='x',pady=5)
@@ -337,49 +334,47 @@ class WindowsApp(Session):
         self.model_choice.pack(side='bottom',fill='x')
         details.pack(fill='both',expand=True,pady=10)
         if self.downloading:self.download_button.config(state='disabled');self.choose_button.config(state='disabled')
+        self.model_changed()
 
-    def choose_model(self):
+    def choose_folder(self):
         if self.state in ('recording','working') or self.downloading:return
         folder=filedialog.askdirectory(parent=self.setup_window,title='Choose faster-whisper model folder')
         if not folder:return
-        old=self.config.model;self.config.model=folder
+        old=self.config.model,self.config.engine;self.config.model,self.config.engine=folder,'whisper'
         if not model_ready(self.config):
-            self.config.model=old;self.setup_status.set('Folder needs model.bin, config.json, tokenizer.json and vocabulary.txt/json.');return
+            self.config.model,self.config.engine=old;self.setup_status.set('Folder needs model.bin, config.json, tokenizer.json and vocabulary.txt/json.');return
         self.ready_model=True;self.save();self.unload();self.setup_status.set('Model ready. Close setup and use Back to record.')
         if not punctuation_ready(self.config.punctuation_dir):self.setup_punctuation()
 
+    @property
+    def downloading(self):
+        return bool(self.model_downloading)
+
     def download(self):
         if self.downloading or self.state in ('recording','working'):return
-        self.downloading=True
-        choice=self.model_choice.get()
-        self.setup_status.set('Downloading '+choice+'… Keep Sayward open. You can close this window and reopen Model setup.')
-        self.download_progress.start()
-        self.download_button.config(state='disabled');self.choose_button.config(state='disabled')
-        def run():
-            try:
-                from faster_whisper.utils import download_model
-                download_model(choice,cache_dir=self.config.cache_dir,use_auth_token=False)
-                error=None
-            except Exception as exc:error=str(exc)
-            self.dispatch(self.download_finished,choice,error)
-        threading.Thread(target=run,daemon=True).start()
+        choice=CHOICES[self.model_choice.get()]
+        # Installed models switch offline; missing ones download first (Session).
+        self.choose_model('parakeet') if choice=='parakeet' else self.choose_model('whisper',choice)
 
-    def download_finished(self,choice,error):
-        self.downloading=False
-        if not error:
-            previous=self.config.model
-            self.config.model=choice
-            if model_ready(self.config):
-                self.ready_model=True;self.save();self.unload()
-            else:
-                self.config.model=previous
-                error='Downloaded model is incomplete. Retry the download or choose an existing model folder.'
+    def speech_installed(self):
+        if not punctuation_ready(self.config.punctuation_dir):self.setup_punctuation()
+
+    def persist(self,**_changes):
+        self.save()
+
+    def model_changed(self):
+        self.ready_model=model_ready(self.config)
         if self.setup_window and self.setup_window.winfo_exists():
-            self.download_progress.stop()
-            self.download_button.config(state='normal');self.choose_button.config(state='normal')
-            self.setup_status.set(('Download failed: '+error) if error else 'Model ready. Close setup and use Back to record.')
-        self.set_state('error' if error else 'idle','Model download failed — open Model setup' if error else 'Model ready — Back thumb button to record')
-        if not error and not punctuation_ready(self.config.punctuation_dir):self.setup_punctuation()
+            busy=self.model_downloading
+            if busy:
+                size=f' ({parakeet.DOWNLOAD_SIZE})' if busy[0]=='parakeet' else ''
+                self.download_progress.start();self.setup_status.set(f'Downloading {self.engine_label(*busy)}{size}… Keep Sayward open. You can close this window and reopen Model setup.')
+            else:
+                self.download_progress.stop()
+                if self.speech_failed:self.setup_status.set(self.speech_failed[2])
+                elif self.ready_model:self.setup_status.set(f'Using {self.engine_label()}. Close setup and use Back to record.')
+            self.download_button.config(state='disabled' if busy else 'normal')
+            self.choose_button.config(state='disabled' if busy else 'normal')
 
     def quit(self):
         if self.closed:return
