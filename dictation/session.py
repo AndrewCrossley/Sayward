@@ -4,6 +4,7 @@ from pathlib import Path
 import time
 import threading
 from .core import Engine, Recorder, TranscriptHistory
+from .media import MediaPauser
 from .punctuation import Punctuator, download_model, insertion_text, validate_words
 
 # Holding Back shows the chooser; sliding the pointer down the switch's track (the view
@@ -17,6 +18,7 @@ class Session:
     def __init__(self, config, desktop, dispatch):
         self.config, self.desktop, self.dispatch = config, desktop, dispatch
         self.recorder, self.engine = Recorder(config), Engine(config)
+        self.media = MediaPauser()
         self.punctuator = Punctuator(config.punctuation_dir)
         self.pending = None
         self.punctuation_downloading = False
@@ -249,6 +251,7 @@ class Session:
                 self.target = self.desktop.focus()
                 audio = self.recorder.stop()
             except Exception as exc:
+                self.media.resume()
                 try:
                     self.recorder.cancel()
                 except Exception:
@@ -256,6 +259,7 @@ class Session:
                 self.idle_deadline = time.monotonic() + self.config.idle_seconds
                 self.set_state("error", str(exc))
                 return
+            self.media.resume()
             if allow_submit:
                 self.stop_click_at = stopped_at
             self.set_state("working", "Transcribing — click Back again within 0.75s for paste + Enter" if allow_submit else "Transcribing — keep this text field focused")
@@ -268,6 +272,8 @@ class Session:
             self.recording_target = self.desktop.focus()
             self.before_capture()
             self.recorder.start()
+            if self.config.pause_media:
+                self.media.pause()
         except Exception:
             self.set_state("error", "Microphone unavailable — check desktop sound input and try again")
             return
@@ -442,6 +448,7 @@ class Session:
         if self.state == "recording":
             self.clear_submission()
             self.idle_deadline = time.monotonic() + self.config.idle_seconds
+            self.media.resume()
             try:
                 self.recorder.cancel()
                 self.set_state("idle", "Recording cancelled — ready")
@@ -498,6 +505,7 @@ class Session:
         self.engine.stopping = True
         try:self.recorder.cancel()
         except Exception:pass  # Shutdown must still release hooks and the worker.
+        self.media.resume()
         if self.engine.process:
             self.engine.process.terminate()
         self.executor.submit(self.close_models)

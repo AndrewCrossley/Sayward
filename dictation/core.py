@@ -28,6 +28,8 @@ class Config:
     max_record_seconds: int = 180
     language: str = "en"
     sound: bool = True
+    # Pause playing media (MPRIS, Linux) while recording; resume what was paused.
+    pause_media: bool = True
     # Optional issue recording (Linux X11): path to a `record-issue` CLI; empty means PATH lookup.
     issue_recorder: str = ""
     # With issue recording available, Back shows a dictate / record-issue chooser.
