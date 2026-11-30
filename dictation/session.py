@@ -38,6 +38,13 @@ class Session:
         self.meter_level, self.meter_frame = 0.0, None
         self.recording_message = ''
         self.meter_message = None
+        self.silence_cued = False
+
+    def silence_cue(self, quiet):
+        """Cue once when a recording goes quiet; re-arm when input returns."""
+        if quiet and not getattr(self, 'silence_cued', False):
+            self.cue('silent')
+        self.silence_cued = quiet
 
     def poll(self):
         if self.closed:

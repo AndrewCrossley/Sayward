@@ -174,7 +174,9 @@ class WindowsApp(Session):
             raw=self.recorder.level if now-self.recorder.level_updated_at<0.4 else 0
             self.meter_level=max(raw,self.meter_level*0.72)
             frame=min(11,round(self.meter_level*11))
-            message='Recording — no mic input; check mute' if now-self.recorder.last_signal>=2 else self.recording_message
+            quiet=now-self.recorder.last_signal>=2
+            self.silence_cue(quiet)
+            message='Recording — no mic input; check mute' if quiet else self.recording_message
             if (frame,message)!=self.tray_frame:
                 self.tray.icon=self.image('recording',frame)
                 self.tray.title=('Sayward — '+message)[:127]
@@ -182,7 +184,7 @@ class WindowsApp(Session):
                 self.tray_frame=(frame,message)
                 if self.guide and self.guide.winfo_exists():self.practice_status.set(message)
         else:
-            self.meter_level=0;self.tray_frame=None
+            self.meter_level=0;self.tray_frame=None;self.silence_cued=False
         self.root.after(100,self.meter)
 
     def window(self,title,width=650,height=510):

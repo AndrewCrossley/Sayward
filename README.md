@@ -32,7 +32,7 @@ On an NVIDIA system the Linux installer adds private CUDA/cuDNN Python packages;
 ## Everyday use
 
 1. Focus an ordinary text field. Click rear thumb / Back (logical button 8), then speak. Capture starts immediately while the model loads in parallel.
-2. The red mic glows with incoming audio intensity. Sustained silence shows **No mic input; check mute**. This measures audio, not the physical mute switch or intelligible speech.
+2. The red mic glows with incoming audio intensity. After 2 seconds of silence it shows **No mic input; check mute** and plays three low blips once (again after each new silent stretch). This measures audio, not the physical mute switch or intelligible speech.
 3. Click Back again. Amber means transcribing; keep the target focused until insertion completes. To paste and press Enter, double-click Back when stopping: the second click must arrive within 0.75 seconds. This requests one Enter for that recording; it does not start recording again. Other presses while working are ignored.
 4. Front thumb / Forward (button 9) pastes the selected completed transcript again. Both buttons are consumed while Sayward runs; Quit restores browser navigation.
 5. Tray → **Recent transcripts (last 5)** shows newest-first history and a full preview. Select an older item, close history, focus a destination and press Forward. Selection alone never pastes. New results select the newest item. Failed automatic insertion still retains its result; empty/error recordings leave prior history intact.

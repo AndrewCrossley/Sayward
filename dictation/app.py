@@ -147,12 +147,14 @@ class App(Session):
             self.monitor.stop()
         if self.state != "recording":
             self.meter_level, self.meter_frame = 0.0, None
+            self.silence_cued = False
             return True
         now = time.monotonic()
         raw = self.recorder.level if now - self.recorder.level_updated_at < 0.4 else 0.0
         self.meter_level = max(raw, self.meter_level * 0.72)
         frame = min(11, round(self.meter_level * 11))
         quiet = now - self.recorder.last_signal >= 2
+        self.silence_cue(quiet)
         message = "Recording — no mic input; check mute" if quiet else self.recording_message
         # Update GTK only here, never from PortAudio's real-time callback.
         if frame != self.meter_frame:

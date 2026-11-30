@@ -261,3 +261,10 @@ def test_double_stop_requires_a_known_recording_origin(app):
     stop(app);app.recording_target=None;click(app,100.2);result(app)
     app.clock[0]=101;app.poll()
     assert app.actions==[] and app.state=='error' and app.history.text=='Hello world.'
+
+
+def test_silence_cue_plays_once_per_quiet_stretch_and_rearms(app):
+    cues=[];app.cue=cues.append
+    for quiet in (False,True,True,True,False,True):
+        app.silence_cue(quiet)
+    assert cues==['silent','silent']
