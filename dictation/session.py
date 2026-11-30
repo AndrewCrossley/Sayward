@@ -43,8 +43,11 @@ class Session:
         self.silence_cued = False
 
     def silence_cue(self, quiet):
-        """Cue once when a recording goes quiet; re-arm when input returns."""
-        if quiet and not getattr(self, 'silence_cued', False):
+        """Cue a dead mic, not a thinking pause: only within the opening window of a
+        recording (long enough to unmute; mute clicks can register as input), once per
+        quiet stretch. The on-screen warning still covers the whole recording."""
+        opening = time.monotonic() - self.started <= self.config.silence_cue_seconds
+        if quiet and opening and not getattr(self, 'silence_cued', False):
             self.cue('silent')
         self.silence_cued = quiet
 

@@ -91,6 +91,7 @@ def test_silent_meter_warns_and_live_input_restores_recording_status(monkeypatch
     app.indicator = SimpleNamespace(set_icon_full=lambda path, message: icons.append(path), set_title=lambda _: None)
     cues = []
     app.cue = cues.append
+    app.config, app.started = Config(), 98
     assert app.meter()
     assert 'check mute' in messages[-1] and icons[-1].endswith('recording-0.svg')
     app.meter()

@@ -30,6 +30,9 @@ class Config:
     sound: bool = True
     # Pause playing media (MPRIS, Linux) while recording; resume what was paused.
     pause_media: bool = True
+    # The no-mic-input cue may only sound this many seconds into a recording (0 = never);
+    # later silence is a pause to think and only shows the on-screen warning.
+    silence_cue_seconds: float = 5
     # Optional issue recording (Linux X11): path to a `record-issue` CLI; empty means PATH lookup.
     issue_recorder: str = ""
     # With issue recording available, Back shows a dictate / record-issue chooser.
@@ -45,6 +48,8 @@ class Config:
             raise ValueError("Choose an extra mouse button between 6 and 32.")
         if cfg.button == cfg.paste_button:
             raise ValueError("Recording and paste need different mouse buttons.")
+        if cfg.silence_cue_seconds < 0:
+            raise ValueError("silence_cue_seconds cannot be negative.")
         if cfg.idle_seconds < 1 or not 1 <= cfg.max_record_seconds <= 600:
             raise ValueError("Invalid idle or recording duration.")
         return cfg

@@ -264,7 +264,22 @@ def test_double_stop_requires_a_known_recording_origin(app):
 
 
 def test_silence_cue_plays_once_per_quiet_stretch_and_rearms(app):
-    cues=[];app.cue=cues.append
+    cues=[];app.cue=cues.append;app.started=99
     for quiet in (False,True,True,True,False,True):
         app.silence_cue(quiet)
     assert cues==['silent','silent']
+
+
+
+@pytest.mark.parametrize('elapsed,cued',[(2.0,True),(5.0,True),(5.1,False),(60,False)])
+def test_silence_cue_only_sounds_in_the_opening_window(app,elapsed,cued):
+    cues=[];app.cue=cues.append;app.started=100-elapsed
+    app.silence_cue(True)
+    assert cues==(['silent'] if cued else [])
+
+
+def test_silence_cue_window_is_configurable_and_zero_disables(app):
+    cues=[];app.cue=cues.append;app.started=92
+    app.config.silence_cue_seconds=10;app.silence_cue(True)
+    app.silence_cue(False);app.config.silence_cue_seconds=0;app.started=98;app.silence_cue(True)
+    assert cues==['silent']
