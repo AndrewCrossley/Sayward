@@ -89,8 +89,13 @@ def test_silent_meter_warns_and_live_input_restores_recording_status(monkeypatch
     messages, icons = [], []
     app.status_item = SimpleNamespace(set_label=messages.append)
     app.indicator = SimpleNamespace(set_icon_full=lambda path, message: icons.append(path), set_title=lambda _: None)
+    cues = []
+    app.cue = cues.append
+    app.config, app.started = Config(), 98
     assert app.meter()
     assert 'check mute' in messages[-1] and icons[-1].endswith('recording-0.svg')
+    app.meter()
+    assert cues == ['silent']
     app.recorder.level, app.recorder.last_signal = 0.8, 100
     app.meter()
     assert messages[-1] == 'Recording — CPU model ready'
