@@ -6,6 +6,10 @@ from Xlib.ext import xtest
 
 
 class Desktop:
+    # Off: a paste borrows the clipboard and hands back what was there before.
+    keep_clipboard = False
+    restore_timer = None  # None: clipboard is the user's; 0 or an id: a paste borrowed it
+
     def __init__(self, button, paste_button=9):
         if os.environ.get("XDG_SESSION_TYPE", "x11") != "x11":
             raise RuntimeError("System Dictation currently needs an X11 desktop session.")
@@ -13,6 +17,7 @@ class Desktop:
         self.root = self.display.screen().root
         self.button = button
         self.buttons = (button, paste_button)
+        self.saved_clipboard = {}
         self.releases = {}
         # X timestamps have their own 32-bit millisecond epoch. Anchor it once
         # using an unmapped property-event window, before grabbing any buttons.
@@ -69,14 +74,61 @@ class Desktop:
         """(monotonic time, pointer root y) of the last release of a grabbed button, or None."""
         return self.releases.get(button)
 
+    def selections(self):
+        from gi.repository import Gtk, Gdk
+        return [(name, Gtk.Clipboard.get(atom)) for name, atom in
+                (("clipboard", Gdk.SELECTION_CLIPBOARD), ("primary", Gdk.SELECTION_PRIMARY))]
+
+    def watch_clipboard(self):
+        """Track the user's clipboard text (GTK main thread) so a paste can hand it back.
+
+        Reads are asynchronous: a blocking read would spin a nested main loop mid-delivery."""
+        for name, clipboard in self.selections():
+            clipboard.connect("owner-change", lambda c, _e, n=name: self.remember(n, c))
+            self.remember(name, clipboard)
+
+    def remember(self, name, clipboard):
+        if self.restore_timer is None:  # while a paste borrows it, the text is ours
+            clipboard.request_text(lambda _c, text, n=name: None if self.restore_timer is not None
+                                   else self.saved_clipboard.__setitem__(n, text))
+
+    def restore_clipboard(self):
+        self.restore_timer = None
+        for name, clipboard in self.selections():
+            previous = self.saved_clipboard.get(name)
+            if previous is None:
+                clipboard.clear()  # it held nothing, or nothing as text
+            else:
+                clipboard.set_text(previous, -1)
+                clipboard.store()
+        return False
+
+    def settle_clipboard(self):
+        """Hand back a borrowed clipboard now, so a deliberate copy that follows sticks."""
+        from gi.repository import GLib
+        if self.restore_timer is not None:
+            if self.restore_timer:
+                GLib.source_remove(self.restore_timer)
+            self.restore_clipboard()
+
+    def borrow_clipboard(self):
+        """Give the clipboard back once the destination has read the paste."""
+        from gi.repository import GLib
+        if self.keep_clipboard:
+            return
+        if self.restore_timer:  # 0 marks "borrowed, timer not yet set"
+            GLib.source_remove(self.restore_timer)
+        self.restore_timer = GLib.timeout_add(1000, self.restore_clipboard)
+
     def paste(self, text, target):
         from gi.repository import Gtk, Gdk
         if not target or target in (X.NONE, X.PointerRoot) or self.focus() != target:
             raise RuntimeError("Focus changed. Focus a text field and press Forward to paste the selected transcript.")
         if self.root.query_pointer().mask & (X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod3Mask | X.Mod4Mask | X.Mod5Mask):
             raise RuntimeError("Release keyboard modifiers, then press Forward to paste the selected transcript.")
-        selections = [Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD), Gtk.Clipboard.get(Gdk.SELECTION_PRIMARY)]
-        for clipboard in selections:
+        if not self.keep_clipboard and self.restore_timer is None:
+            self.restore_timer = 0  # stop tracking before our own text lands
+        for _name, clipboard in self.selections():
             clipboard.set_text(text, -1)
             clipboard.store()
         # Shift+Insert pastes text in both normal fields and Linux terminals,
@@ -84,7 +136,9 @@ class Desktop:
         shift = self.display.keysym_to_keycode(XK.string_to_keysym("Shift_L"))
         insert = self.display.keysym_to_keycode(XK.string_to_keysym("Insert"))
         if not shift or not insert:
+            self.restore_timer = None  # the message promises the result stays on the clipboard
             raise RuntimeError("The keyboard has no Shift/Insert mapping; result is on the clipboard.")
+        self.borrow_clipboard()
         # Clipboard managers can take time; verify again just before input.
         if self.focus() != target:
             raise RuntimeError("Focus changed. Focus a text field and press Forward to paste the selected transcript.")

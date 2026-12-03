@@ -32,6 +32,8 @@ class App(Session):
         except BlockingIOError:
             raise RuntimeError("Sayward is already running.")
         super().__init__(config, Desktop(config.button, config.paste_button), GLib.idle_add)
+        self.desktop.keep_clipboard = config.copy_to_clipboard
+        self.desktop.watch_clipboard()
         self.practice_window = None
         self.history_window = None
         self.history_refreshing = False
@@ -73,6 +75,10 @@ class App(Session):
         pause.set_active(config.pause_media)
         pause.connect("toggled", lambda item: setattr(self.config, "pause_media", item.get_active()))
         self.menu.append(pause)
+        keep = Gtk.CheckMenuItem(label="Leave dictation on the clipboard")
+        keep.set_active(config.copy_to_clipboard)
+        keep.connect("toggled", lambda item: self.keep_on_clipboard(item.get_active()))
+        self.menu.append(keep)
         self.model_items = self.model_menu()
         self.item("Unload model now", lambda _: self.unload())
         self.item("Quit", lambda _: self.quit())
@@ -401,9 +407,13 @@ class App(Session):
             strip.destroy()
         self.border_windows = []
 
+    def keep_on_clipboard(self, keep):
+        self.config.copy_to_clipboard = self.desktop.keep_clipboard = keep
+
     def copy_last(self):
         from gi.repository import Gdk
         if self.history.text:
+            self.desktop.settle_clipboard()
             cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
             cb.set_text(insertion_text(self.history.text), -1)
             cb.store()
@@ -517,6 +527,7 @@ class App(Session):
             return
         self.history.select(row.get_index())
         self.history_preview.get_buffer().set_text(self.history.text)
+        self.copy_last()  # choosing an older result copies it; opening the list does not
         self.paste_item.set_sensitive(self.state not in ("recording", "working"))
 
 
@@ -545,7 +556,7 @@ class App(Session):
             "Use tray Punctuation setup for the one-time model download.\n"
             "On failure, Retry punctuation (Back) recovers saved words; Forward pastes completed history.\n"
             "Discard saved unprocessed dictation clears a failed attempt. Quit clears all history.\n"
-            "Dictation replaces the clipboard. Audio is temporary and speech stays local."
+            "Pasting borrows the clipboard and restores your copied text afterwards. Audio is temporary and speech stays local."
         ) + ("\n\nIssue recording: hold Back, slide the pointer down to Record issue and release\n"
              "to record the screen, voice and input instead (or press Forward while the mic is live).\n"
              "Do the same, or use the tray, to stop. A red frame shows while the screen is recorded." if self.issue else ""))

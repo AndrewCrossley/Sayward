@@ -36,6 +36,8 @@ class Config:
     sound: bool = True
     # Pause playing media (MPRIS, Linux) while recording; resume what was paused.
     pause_media: bool = True
+    # Off: dictation borrows the clipboard to paste, then restores what was there.
+    copy_to_clipboard: bool = False
     # The no-mic-input cue may only sound this many seconds into a recording (0 = never);
     # later silence is a pause to think and only shows the on-screen warning.
     silence_cue_seconds: float = 5

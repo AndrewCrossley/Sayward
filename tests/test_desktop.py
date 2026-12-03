@@ -81,3 +81,63 @@ def test_paste_with_altgr_or_other_nonlock_modifier_never_changes_clipboard(monk
     calls=[];monkeypatch.setattr(xtest,'fake_input',lambda *args:calls.append(args))
     with pytest.raises(RuntimeError,match='modifiers'):desktop.paste('Public words.',10)
     assert calls==[]
+
+
+class FakeClipboard:
+    def __init__(self, text):
+        self.text, self.handlers = text, []
+    def set_text(self, text, _length):
+        self.text = text
+    def store(self):
+        pass
+    def clear(self):
+        self.text = None
+
+
+@pytest.fixture
+def clip(monkeypatch):
+    """A Desktop whose clipboards, timers and key injection are all fake."""
+    from gi.repository import GLib
+    desktop = Desktop.__new__(Desktop)
+    desktop.focus = lambda: 10
+    desktop.root = types.SimpleNamespace(query_pointer=lambda: types.SimpleNamespace(mask=0))
+    desktop.display = types.SimpleNamespace(keysym_to_keycode=lambda _: 12, sync=lambda: None)
+    boards = {"clipboard": FakeClipboard("user copy"), "primary": FakeClipboard(None)}
+    desktop.selections = lambda: list(boards.items())
+    desktop.saved_clipboard = {name: board.text for name, board in boards.items()}
+    timers = []
+    monkeypatch.setattr(GLib, "timeout_add", lambda ms, fn: timers.append(fn) or len(timers))
+    monkeypatch.setattr(GLib, "source_remove", lambda _id: None)
+    monkeypatch.setattr(xtest, "fake_input", lambda *args: None)
+    return desktop, boards, timers
+
+
+def test_paste_borrows_the_clipboard_then_restores_the_users_text(clip):
+    desktop, boards, timers = clip
+    desktop.paste("dictated words ", 10)
+    assert boards["clipboard"].text == "dictated words " and len(timers) == 1
+    timers[0]()
+    assert boards["clipboard"].text == "user copy" and boards["primary"].text is None
+    assert desktop.restore_timer is None
+
+
+def test_keep_clipboard_leaves_the_dictation_there(clip):
+    desktop, boards, timers = clip
+    desktop.keep_clipboard = True
+    desktop.paste("dictated words ", 10)
+    assert boards["clipboard"].text == "dictated words " and not timers
+
+
+def test_back_to_back_pastes_still_restore_the_original(clip):
+    desktop, boards, timers = clip
+    desktop.paste("first ", 10); desktop.paste("second ", 10)
+    timers[-1]()
+    assert boards["clipboard"].text == "user copy"
+
+
+def test_a_deliberate_copy_right_after_a_paste_is_not_undone(clip):
+    desktop, boards, timers = clip
+    desktop.paste("dictated words ", 10)
+    desktop.settle_clipboard()
+    boards["clipboard"].set_text("chosen history item ", -1)  # what copy_last does next
+    assert boards["clipboard"].text == "chosen history item " and desktop.restore_timer is None
